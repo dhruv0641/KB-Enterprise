@@ -76,3 +76,4 @@ class PathManager:
 
 # Global default instance
 default_paths = PathManager()
+

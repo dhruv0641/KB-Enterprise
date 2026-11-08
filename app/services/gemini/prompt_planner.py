@@ -176,3 +176,4 @@ class ScenePlanner:
             )
             for i in range(1, total_quantity + 1)
         ]
+

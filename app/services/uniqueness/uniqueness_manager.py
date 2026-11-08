@@ -161,3 +161,4 @@ class UniquenessManager:
             "background_sha256": sha256,
             "perceptual_hash": phash,
         })
+

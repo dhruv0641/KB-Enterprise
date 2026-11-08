@@ -103,3 +103,4 @@ class SecretManager:
             logger.info("Stored Gemini API key removed.")
 
 secret_manager = SecretManager()
+

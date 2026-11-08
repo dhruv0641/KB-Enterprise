@@ -18,3 +18,4 @@ Professional Windows desktop application for controlled background replacement a
 - **Compositing:** Strict foreground copy over generated background with contact shadow support
 - **Verification:** Automated strict foreground RGB equality verification
 - **Persistence:** SQLite WAL database, JSON sidecars, Windows DPAPI secret protection
+

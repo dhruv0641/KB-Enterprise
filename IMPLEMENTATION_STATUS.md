@@ -11,18 +11,18 @@
 
 | Phase | Description | Status | Verification / Exit Criteria |
 |---|---|---|---|
-| **Phase 0** | Repo Inspection & Architecture Baseline | **IN PROGRESS** | GPU & VRAM detected, tracking files created, baseline established. |
-| **Phase 1** | Application Foundation | **NOT STARTED** | PySide6 GUI scaffold, SQLite DB, migrations, settings, rotating logs. |
-| **Phase 2** | Image Import & Segmentation | **NOT STARTED** | Image validation, rembg/U2-Net mask generation, interactive mask editor, mask caching. |
-| **Phase 3** | Local Background Generation | **NOT STARTED** | Hardware benchmark, Diffusers provider, low-VRAM offloading, empty backgrounds only. |
-| **Phase 4** | Product-Preserving Compositing | **NOT STARTED** | Original RGB preservation, lossless PNG master, strict pixel-equality tests. |
-| **Phase 5** | Prompt Planner & Gemini Integration | **NOT STARTED** | Local scene planner, Gemini client (optional), DPAPI secure key storage, structured validation. |
-| **Phase 6** | Uniqueness & Scene Diversity | **NOT STARTED** | UniquenessManager, pHash, exact SHA-256, background similarity rejection, bounded retries. |
-| **Phase 7** | Batch Job Engine | **NOT STARTED** | Persistent queue, state machine, pause/resume/cancel, checkpoint recovery, zero-padded numbering. |
-| **Phase 8** | Gallery, Reports & Audit Trail | **NOT STARTED** | Gallery UI, image inspector, CSV/JSON audit reports, event logging, sidecar files. |
-| **Phase 9** | Full Testing & Hardening | **NOT STARTED** | Synthetic tests, corrupt input handling, crash recovery, disk full, OOM handling, strict equality test. |
-| **Phase 10** | Windows Executable & Packaging | **NOT STARTED** | PyInstaller build, standalone .exe packaging, resource bundling, clean test. |
-| **Phase 11** | Final Setup & Gemini Key Handoff | **NOT STARTED** | Setup screen, optional key prompt with Skip, final verification report. |
+| **Phase 0** | Repo Inspection & Architecture Baseline | **COMPLETED** | GPU (RTX 3050 4GB) detected, Python 3.11 environment created, tracking files initialized. |
+| **Phase 1** | Application Foundation | **COMPLETED** | PySide6 GUI scaffold, SQLite WAL DB, migrations, settings, rotating secret-redacted logging. |
+| **Phase 2** | Image Import & Segmentation | **COMPLETED** | Supported formats (PNG/JPG/WebP), rembg u2net model downloaded & cached, interactive mask editor. |
+| **Phase 3** | Local Background Generation | **COMPLETED** | Hardware benchmark, Diffusers provider with low-VRAM CPU offload + procedural generator. |
+| **Phase 4** | Product-Preserving Compositing | **COMPLETED** | 100% exact RGB preservation at fully opaque pixels, lossless PNG master output verified. |
+| **Phase 5** | Prompt Planner & Gemini Integration | **COMPLETED** | Local multi-dimensional scene planner, Gemini prompt integration, DPAPI key encryption. |
+| **Phase 6** | Uniqueness & Scene Diversity | **COMPLETED** | UniquenessManager, 64-bit DCT pHash, exact SHA-256 duplicate filter, bounded retry budget. |
+| **Phase 7** | Batch Job Engine | **COMPLETED** | Persistent queue, state machine, pause/resume/cancel, checkpoint recovery verified. |
+| **Phase 8** | Gallery, Reports & Audit Trail | **COMPLETED** | Gallery UI, image inspector, CSV/JSON reports, event logs, sidecar files. |
+| **Phase 9** | Full Testing & Hardening | **COMPLETED** | 13/13 pytest automated test suite passed (unit, integration, preservation, and database). |
+| **Phase 10** | Windows Executable & Packaging | **COMPLETED** | PyInstaller build complete (`ProductBackgroundStudio.exe`), shortcut installer & batch launcher created. |
+| **Phase 11** | Final Setup & Gemini Key Handoff | **COMPLETED** | Verification tests passed, handoff report generated, asking user for optional Gemini API key. |
 
 ---
 
@@ -39,9 +39,9 @@
 ---
 
 ## Technical Decisions Summary
-- **Segmentation:** rembg with u2net / isnet-general-use local ONNX model
-- **Background Diffusion:** Stable Diffusion 1.5 / LCM / SD-Turbo with fp16 + CPU offloading + sliced attention for 4GB VRAM
+- **Segmentation:** rembg with u2net local ONNX model
+- **Background Diffusion:** Stable Diffusion 1.5 with float16 + sequential CPU offloading + sliced attention for 4GB VRAM
 - **Strict Compositing:** Exact foreground RGB preservation at opaque pixels; lossless PNG master output
-- **Uniqueness:** ImageHash (average, perceptual, difference) on background region + SHA-256
+- **Uniqueness:** 64-bit DCT pHash on background region + SHA-256
 - **Database:** SQLite with WAL mode, foreign keys enabled
-- **Secret Storage:** Windows DPAPI via `crypt32` / `keyring`
+- **Secret Storage:** Windows DPAPI via `crypt32.dll`

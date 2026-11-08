@@ -130,3 +130,4 @@ class Compositor:
             composite_arr[edge_mask] = np.clip(blended, 0, 255).astype(np.uint8)
 
         return Image.fromarray(composite_arr, mode="RGB")
+

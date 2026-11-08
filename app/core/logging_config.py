@@ -62,3 +62,4 @@ def setup_logging(logs_dir: Path | None = None, level: int = logging.INFO) -> No
     gen_logger.addHandler(gen_handler)
 
     logging.getLogger("studio").info("Logging initialized at %s", log_dir)
+

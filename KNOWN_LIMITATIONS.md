@@ -11,3 +11,4 @@
 ## 3. Gemini Free-Tier Limits
 - **Quota Limits:** Gemini API free-tier has rate limits (RPM/RPD). The application handles 429 quota exhaustion gracefully by automatically falling back to the built-in local offline scene planner.
 - **Scope:** Gemini generates text prompts and scene descriptions only; it does not generate images.
+

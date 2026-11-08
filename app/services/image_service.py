@@ -108,3 +108,4 @@ def save_image_atomically(img: Image.Image, target_path: Path, format: str = "PN
         if temp_path.exists():
             temp_path.unlink(missing_ok=True)
         raise IOError(f"Failed to atomically write image to {target_path}: {str(e)}") from e
+

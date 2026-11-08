@@ -52,3 +52,4 @@
 | High generation time for 500 images | Medium | Sequential processing, progress tracking, pause/resume, persistent SQLite state, ETA estimation. |
 | Corrupt intermediate output on crash | High | Atomic file writes: generate to `.tmp`, verify image integrity, atomically rename to final output. |
 | Internet dependency | Low | Fully local execution by default; Gemini is optional and prompt-only. |
+

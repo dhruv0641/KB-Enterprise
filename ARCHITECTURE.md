@@ -54,3 +54,4 @@ graph TD
 ### 2.3 User Interface (`app/ui/`)
 - Built with PySide6 (Qt 6).
 - Pages: Dashboard, New Project, Mask Editor, Processing Queue, Output Gallery, Model Manager, Settings, Logs.
+

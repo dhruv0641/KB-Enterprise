@@ -26,3 +26,4 @@ class DiskSpaceError(StudioError):
 
 class ProjectNotFoundError(StudioError):
     """Raised when a requested project cannot be located on disk or in DB."""
+

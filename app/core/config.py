@@ -74,3 +74,4 @@ class StudioSettings(BaseModel):
 
 # Global loaded settings instance
 settings = StudioSettings.load_from_file()
+
