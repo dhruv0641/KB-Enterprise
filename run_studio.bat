@@ -6,10 +6,10 @@ set "PYTHON_EXE=C:\Users\dobar_zdc9vhh\AppData\Roaming\uv\python\cpython-3.11.16
 set "STUDIO_EXE=%~dp0dist\ProductBackgroundStudio\ProductBackgroundStudio.exe"
 
 if exist "%STUDIO_EXE%" (
-    echo Launching Product Background Studio (Executable)...
+    echo Launching Product Background Studio from dist...
     "%STUDIO_EXE%" %*
-    if %ERRORLEVEL% equ 0 goto :eof
-    echo Executable launch policy restriction encountered, falling back to Python runtime...
+    if not errorlevel 1 goto :eof
+    echo Executable launch policy restriction encountered. Falling back to Python runtime...
 )
 
 if exist "%PYTHON_EXE%" (
