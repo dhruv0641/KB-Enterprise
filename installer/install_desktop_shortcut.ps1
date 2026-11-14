@@ -1,22 +1,42 @@
-# PowerShell Desktop Shortcut Installer for Product Background Studio
+# PowerShell Desktop Shortcut Installer for RAJA - AI Product Studio
 $ErrorActionPreference = "Stop"
 
 $workspaceRoot = Split-Path -Parent $PSScriptRoot
-$desktopPath = [System.Environment]::GetFolderPath([System.Environment+SpecialFolder]::Desktop)
-$shortcutPath = Join-Path $desktopPath "Product Background Studio.lnk"
-$targetBat = Join-Path $workspaceRoot "run_studio.bat"
-$iconPath = Join-Path $workspaceRoot "assets\icon.ico"
 
-Write-Host "Creating Desktop shortcut for Product Background Studio..." -ForegroundColor Cyan
+# Determine Desktop directories
+$desktops = @(
+    [System.Environment]::GetFolderPath([System.Environment+SpecialFolder]::Desktop),
+    "C:\Users\$($env:USERNAME)\OneDrive\Desktop"
+) | Select-Object -Unique | Where-Object { Test-Path $_ }
 
+$standaloneExe = Join-Path $workspaceRoot "dist\ProductBackgroundStudio\ProductBackgroundStudio.exe"
+$iconPath = Join-Path $workspaceRoot "app\resources\raja_icon.ico"
 $wscriptShell = New-Object -ComObject WScript.Shell
-$shortcut = $wscriptShell.CreateShortcut($shortcutPath)
-$shortcut.TargetPath = $targetBat
-$shortcut.WorkingDirectory = $workspaceRoot
-$shortcut.Description = "Product Background Studio - AI Studio for Photorealistic Product Staging"
-if (Test-Path $iconPath) {
-    $shortcut.IconLocation = "$iconPath,0"
-}
-$shortcut.Save()
 
-Write-Host "Successfully created shortcut at: $shortcutPath" -ForegroundColor Green
+foreach ($desk in $desktops) {
+    # Remove obsolete shortcuts
+    $oldLnk = Join-Path $desk "Product Background Studio.lnk"
+    if (Test-Path $oldLnk) {
+        Remove-Item $oldLnk -Force -ErrorAction SilentlyContinue
+    }
+    
+    # Create RAJA.lnk
+    $shortcutPath = Join-Path $desk "RAJA - AI Product Studio.lnk"
+    $shortcut = $wscriptShell.CreateShortcut($shortcutPath)
+    
+    if (Test-Path $standaloneExe) {
+        $shortcut.TargetPath = $standaloneExe
+        $shortcut.WorkingDirectory = Split-Path -Parent $standaloneExe
+    } else {
+        $shortcut.TargetPath = Join-Path $workspaceRoot "run_raja.bat"
+        $shortcut.WorkingDirectory = $workspaceRoot
+    }
+    
+    $shortcut.Description = "RAJA - AI Product Studio"
+    if (Test-Path $iconPath) {
+        $shortcut.IconLocation = "$iconPath,0"
+    }
+    $shortcut.WindowStyle = 1 # Normal window
+    $shortcut.Save()
+    Write-Host "Successfully installed RAJA shortcut at: $shortcutPath" -ForegroundColor Green
+}

@@ -1,14 +1,22 @@
-"""Application bootstrap and main GUI entry point."""
+"""Application bootstrap and main GUI entry point for RAJA — AI Product Studio."""
 
 from __future__ import annotations
+import os
 import sys
 from pathlib import Path
+
+# Safe streams for windowed (pythonw.exe) execution with zero terminal
+if sys.stdout is None:
+    sys.stdout = open(os.devnull, "w")
+if sys.stderr is None:
+    sys.stderr = open(os.devnull, "w")
 
 # Add project root to sys.path
 root_dir = Path(__file__).resolve().parent.parent
 if str(root_dir) not in sys.path:
     sys.path.insert(0, str(root_dir))
 
+from PySide6.QtGui import QFont, QIcon
 from PySide6.QtWidgets import QApplication
 from app.core.config import settings
 from app.core.logging_config import setup_logging
@@ -69,7 +77,7 @@ def main() -> int:
 
     # CLI flags
     if "--version" in sys.argv:
-        print("Product Background Studio v1.0.0")
+        print("RAJA — AI Product Studio v1.0.0")
         return 0
 
     if "--smoke-test" in sys.argv:
@@ -77,8 +85,18 @@ def main() -> int:
 
     # 4. Start Qt Application
     app = QApplication(sys.argv)
-    app.setApplicationName("Product Background Studio")
-    app.setOrganizationName("ProductBackgroundStudio")
+    app.setApplicationName("RAJA")
+    app.setApplicationDisplayName("RAJA — AI Product Studio")
+    app.setOrganizationName("RAJA")
+
+    # Clean default application font to prevent setPointSize warnings
+    app_font = QFont("Segoe UI", 10)
+    app.setFont(app_font)
+
+    # Set Application Icon
+    icon_path = root_dir / "app" / "resources" / "raja_icon.ico"
+    if icon_path.exists():
+        app.setWindowIcon(QIcon(str(icon_path)))
 
     window = MainWindow()
     window.show()

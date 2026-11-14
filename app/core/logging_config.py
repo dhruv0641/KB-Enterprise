@@ -38,11 +38,13 @@ def setup_logging(logs_dir: Path | None = None, level: int = logging.INFO) -> No
         datefmt="%Y-%m-%d %H:%M:%S"
     )
 
-    # Console handler
-    console_handler = logging.StreamHandler()
-    console_handler.setFormatter(formatter)
-    console_handler.setLevel(level)
-    root_logger.addHandler(console_handler)
+    # Console handler (only if console stream is available)
+    import sys
+    if sys.stderr is not None:
+        console_handler = logging.StreamHandler(sys.stderr)
+        console_handler.setFormatter(formatter)
+        console_handler.setLevel(level)
+        root_logger.addHandler(console_handler)
 
     # Application file handler (5MB, 5 backups)
     app_handler = RotatingFileHandler(

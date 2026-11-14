@@ -1,11 +1,13 @@
-"""Main application window with sidebar navigation and page stack."""
+"""Main application window for RAJA — AI Product Studio."""
 
 from __future__ import annotations
-from PySide6.QtCore import Qt
+from pathlib import Path
+from PySide6.QtCore import QEasingCurve, QPropertyAnimation, Qt
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
     QButtonGroup,
     QFrame,
+    QGraphicsOpacityEffect,
     QHBoxLayout,
     QLabel,
     QMainWindow,
@@ -23,19 +25,27 @@ from app.ui.pages.new_project_page import NewProjectPage
 from app.ui.pages.projects_page import ProjectsPage
 from app.ui.pages.queue_page import QueuePage
 from app.ui.pages.settings_page import SettingsPage
-from app.ui.theme import STUDIO_STYLE
+from app.ui.theme import RAJA_STYLE
 
 class MainWindow(QMainWindow):
-    """Main window for Product Background Studio."""
+    """Main window for RAJA — AI Product Studio."""
 
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("Product Background Studio — Enterprise Desktop Edition")
-        self.resize(1280, 820)
-        self.setMinimumSize(1024, 680)
+        self.setWindowTitle("RAJA — AI Product Studio")
+        self.resize(1320, 840)
+        self.setMinimumSize(1080, 700)
+
+        # Set Window Icon
+        icon_path = Path(__file__).resolve().parent.parent / "resources" / "raja_icon.ico"
+        if icon_path.exists():
+            self.setWindowIcon(QIcon(str(icon_path)))
+
+        self._anim = None
+        self._opacity_effect = None
 
         self._init_ui()
-        self.setStyleSheet(STUDIO_STYLE)
+        self.setStyleSheet(RAJA_STYLE)
 
     def _init_ui(self) -> None:
         central_widget = QWidget()
@@ -49,26 +59,46 @@ class MainWindow(QMainWindow):
         sidebar = QFrame()
         sidebar.setObjectName("Sidebar")
         sidebar_layout = QVBoxLayout(sidebar)
-        sidebar_layout.setContentsMargins(12, 16, 12, 16)
+        sidebar_layout.setContentsMargins(14, 20, 14, 18)
         sidebar_layout.setSpacing(6)
 
-        # Brand / App Title
-        brand_lbl = QLabel("PRODUCT\nBACKGROUND\nSTUDIO")
-        brand_lbl.setStyleSheet("color: #FFFFFF; font-size: 13px; font-weight: 800; letter-spacing: 1px; line-height: 1.2; margin-bottom: 12px; margin-left: 6px;")
-        sidebar_layout.addWidget(brand_lbl)
+        # Brand / App Header
+        brand_box = QVBoxLayout()
+        brand_box.setSpacing(2)
+
+        brand_row = QHBoxLayout()
+        brand_icon = QLabel("✨")
+        brand_icon.setStyleSheet("font-size: 16px;")
+        
+        brand_lbl = QLabel("RAJA")
+        brand_lbl.setStyleSheet(
+            "color: #FFFFFF; font-size: 20px; font-weight: 900; letter-spacing: 1.5px; font-family: 'Segoe UI', sans-serif;"
+        )
+        brand_row.addWidget(brand_icon)
+        brand_row.addWidget(brand_lbl)
+        brand_row.addStretch()
+
+        brand_sub = QLabel("AI PRODUCT STUDIO")
+        brand_sub.setStyleSheet(
+            "color: #818CF8; font-size: 10px; font-weight: 700; letter-spacing: 1.2px; margin-left: 2px; margin-bottom: 14px;"
+        )
+
+        brand_box.addLayout(brand_row)
+        brand_box.addWidget(brand_sub)
+        sidebar_layout.addLayout(brand_box)
 
         # Navigation Buttons Group
         self.nav_group = QButtonGroup(self)
         self.nav_group.setExclusive(True)
 
-        self.btn_dashboard = self._create_nav_btn("  Dashboard", 0)
-        self.btn_new_proj = self._create_nav_btn("  + New Project", 1)
-        self.btn_projects = self._create_nav_btn("  Projects", 2)
-        self.btn_queue = self._create_nav_btn("  Processing Queue", 3)
-        self.btn_gallery = self._create_nav_btn("  Output Gallery", 4)
-        self.btn_models = self._create_nav_btn("  Model Manager", 5)
-        self.btn_settings = self._create_nav_btn("  Settings", 6)
-        self.btn_logs = self._create_nav_btn("  Logs / Diagnostics", 7)
+        self.btn_dashboard = self._create_nav_btn("  🏠  Home", 0)
+        self.btn_new_proj = self._create_nav_btn("  ✨  Create Photos", 1)
+        self.btn_projects = self._create_nav_btn("  📁  My Projects", 2)
+        self.btn_queue = self._create_nav_btn("  ⚡  Studio Queue", 3)
+        self.btn_gallery = self._create_nav_btn("  🖼️  Photo Gallery", 4)
+        self.btn_models = self._create_nav_btn("  🧠  AI Models", 5)
+        self.btn_settings = self._create_nav_btn("  ⚙️  Settings", 6)
+        self.btn_logs = self._create_nav_btn("  📋  Activity & Logs", 7)
 
         for btn in [
             self.btn_dashboard,
@@ -84,14 +114,17 @@ class MainWindow(QMainWindow):
 
         sidebar_layout.addStretch()
 
-        # Footer hardware indicator
-        gpu_badge = QLabel("RTX 3050 (4GB) Active")
-        gpu_badge.setStyleSheet("color: #34D399; font-size: 11px; font-weight: 600; padding: 6px; background-color: #121418; border-radius: 4px; border: 1px solid #1E232B;")
+        # Footer hardware badge (Clean & Friendly)
+        gpu_badge = QLabel("●  GPU Turbo (RTX 3050)")
+        gpu_badge.setStyleSheet(
+            "color: #34D399; font-size: 11px; font-weight: 600; padding: 8px 10px; "
+            "background-color: #0E131E; border-radius: 6px; border: 1px solid #1A2234;"
+        )
         sidebar_layout.addWidget(gpu_badge)
 
         root_layout.addWidget(sidebar)
 
-        # Right Content: Stacked Widget
+        # Right Content: Stacked Widget with smooth animations
         self.stack = QStackedWidget()
 
         # Instantiate Pages
@@ -129,17 +162,35 @@ class MainWindow(QMainWindow):
         btn.setText(text)
         btn.setCheckable(True)
         btn.setSizePolicy(btn.sizePolicy().horizontalPolicy(), btn.sizePolicy().verticalPolicy())
-        btn.setMinimumHeight(38)
+        btn.setMinimumHeight(40)
         btn.setProperty("class", "NavButton")
         btn.clicked.connect(lambda: self.switch_page(page_index))
         self.nav_group.addButton(btn, page_index)
         return btn
 
     def switch_page(self, index: int) -> None:
+        """Switch stacked page with smooth animated fade transition."""
+        if self.stack.currentIndex() == index:
+            return
+
+        target_widget = self.stack.widget(index)
+
+        # Apply smooth opacity fade animation
+        self._opacity_effect = QGraphicsOpacityEffect(target_widget)
+        target_widget.setGraphicsEffect(self._opacity_effect)
+        self._opacity_effect.setOpacity(0.0)
+
         self.stack.setCurrentIndex(index)
         btn = self.nav_group.button(index)
         if btn:
             btn.setChecked(True)
+
+        self._anim = QPropertyAnimation(self._opacity_effect, b"opacity")
+        self._anim.setDuration(180)
+        self._anim.setStartValue(0.0)
+        self._anim.setEndValue(1.0)
+        self._anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._anim.start()
 
         # Refresh page data on navigation
         if index == 0:
@@ -165,4 +216,3 @@ class MainWindow(QMainWindow):
     def _view_project_gallery(self, project_id: str) -> None:
         self.switch_page(4)
         self.page_gallery.load_projects(select_project_id=project_id)
-

@@ -1,7 +1,11 @@
 # Build script for Product Background Studio standalone Windows executable
 $ErrorActionPreference = "Stop"
 
-$PYTHON = "C:\Users\dobar_zdc9vhh\AppData\Roaming\uv\python\cpython-3.11.16-windows-x86_64-none\python.exe"
+$PYTHON = "$env:APPDATA\uv\python\cpython-3.11.16-windows-x86_64-none\python.exe"
+if (-not (Test-Path $PYTHON)) {
+    $pythonCmd = Get-Command python.exe -ErrorAction SilentlyContinue
+    if ($pythonCmd) { $PYTHON = $pythonCmd.Source }
+}
 
 Write-Host "==========================================================" -ForegroundColor Cyan
 Write-Host "Building Product Background Studio Standalone Windows EXE" -ForegroundColor Cyan

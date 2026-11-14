@@ -1,4 +1,4 @@
-"""Application logs viewer with severity filtering and live reload."""
+"""Activity and Diagnostic logs page for RAJA AI Product Studio."""
 
 from __future__ import annotations
 from pathlib import Path
@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (
 from app.core.paths import default_paths
 
 class LogsPage(QWidget):
-    """Log viewer page."""
+    """System activity and diagnostic log viewer."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -24,39 +24,52 @@ class LogsPage(QWidget):
 
     def _init_ui(self) -> None:
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(28, 20, 28, 20)
-        layout.setSpacing(14)
+        layout.setContentsMargins(32, 24, 32, 24)
+        layout.setSpacing(16)
 
         # Header
         header = QHBoxLayout()
-        h1 = QLabel("System & Diagnostic Logs")
-        h1.setStyleSheet("font-size: 20px; font-weight: 700; color: #FFFFFF;")
+        header_box = QVBoxLayout()
+        header_box.setSpacing(4)
+        
+        h1 = QLabel("Activity & Diagnostics")
+        h1.setStyleSheet("font-size: 22px; font-weight: 800; color: #FFFFFF;")
+        
+        subtitle = QLabel("Inspect detailed background generation events and system diagnostics.")
+        subtitle.setStyleSheet("color: #94A3B8; font-size: 13px;")
+        
+        header_box.addWidget(h1)
+        header_box.addWidget(subtitle)
+        header.addLayout(header_box)
+        header.addStretch()
 
         self.log_type_combo = QComboBox()
-        self.log_type_combo.addItems(["Application Log", "Generation Log"])
+        self.log_type_combo.addItems(["Studio Activity", "Image Generation"])
         self.log_type_combo.currentIndexChanged.connect(self.reload_logs)
 
         self.severity_combo = QComboBox()
         self.severity_combo.addItems(["All Levels", "INFO", "WARNING", "ERROR"])
         self.severity_combo.currentIndexChanged.connect(self.reload_logs)
 
-        self.refresh_btn = QPushButton("Refresh Logs")
+        self.refresh_btn = QPushButton("🔄 Refresh")
+        self.refresh_btn.setStyleSheet(
+            "background-color: #1A1F2C; color: #F1F5F9; border: 1px solid #2B3346; border-radius: 8px; padding: 8px 14px;"
+        )
         self.refresh_btn.clicked.connect(self.reload_logs)
 
-        header.addWidget(h1)
-        header.addStretch()
-        header.addWidget(QLabel("Log File:"))
+        header.addWidget(QLabel("Log View:"))
         header.addWidget(self.log_type_combo)
         header.addWidget(QLabel("Filter:"))
         header.addWidget(self.severity_combo)
         header.addWidget(self.refresh_btn)
         layout.addLayout(header)
 
-        # Terminal
+        # Log viewer container
         self.log_text = QPlainTextEdit()
         self.log_text.setReadOnly(True)
         self.log_text.setStyleSheet(
-            "background-color: #0E1013; color: #E5E7EB; font-family: 'Consolas', monospace; font-size: 12px; border: 1px solid #282D35; border-radius: 6px;"
+            "background-color: #0E1119; color: #E2E8F0; font-family: 'Consolas', 'Courier New', monospace; "
+            "font-size: 12px; border: 1px solid #1E2332; border-radius: 8px; padding: 12px;"
         )
         layout.addWidget(self.log_text, 1)
 
@@ -83,4 +96,3 @@ class LogsPage(QWidget):
             self.log_text.verticalScrollBar().setValue(self.log_text.verticalScrollBar().maximum())
         except Exception as e:
             self.log_text.setPlainText(f"Failed to read log file: {e}")
-

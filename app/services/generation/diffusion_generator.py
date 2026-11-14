@@ -1,4 +1,6 @@
-"""Local Diffusers background generation engine optimized for <=4GB VRAM GPUs."""
+"""V2 Background Generation Engines for RAJA AI Product Studio.
+Includes LocalDiffusersGenerator (CUDA fp16 with <=4GB offload) and PhotorealisticStudioGenerator.
+"""
 
 from __future__ import annotations
 import gc
@@ -7,10 +9,12 @@ import time
 from abc import ABC, abstractmethod
 from typing import Any, Dict, Optional, Tuple
 import numpy as np
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image
 
 from app.core.config import settings
 from app.core.exceptions import CudaOOMError, GenerationError
+from app.services.generation.photographic_synthesizer import photographic_synthesizer
+from app.services.generation.studio_renderer import studio_renderer
 
 logger = logging.getLogger("studio.generation")
 
@@ -25,16 +29,21 @@ class BackgroundGenerator(ABC):
         seed: int,
         width: int = 768,
         height: int = 768,
-        num_inference_steps: int = 20,
+        num_inference_steps: int = 25,
         guidance_scale: float = 7.5,
+        concept: Optional[Any] = None,
+        composition: Optional[Any] = None,
     ) -> Tuple[Image.Image, Dict[str, Any]]:
         """Generate an empty background photograph. Returns (PIL.Image, metadata_dict)."""
         pass
 
-class ProceduralBackgroundGenerator(BackgroundGenerator):
+class PhotorealisticStudioGenerator(BackgroundGenerator):
     """
-    Deterministic procedural studio background generator.
-    Used for instant offline smoke tests, CPU-only fallbacks, and unit testing.
+    V4 Photographic Quality-First Commercial Background Generator.
+    Synthesizes authentic commercial environments across 10 distinct scene families:
+    luxury spa interiors, marble vanities, botanical greenhouses, still life sets,
+    architectural washrooms, Mediterranean terraces, cosmetic podiums, chiaroscuro,
+    and window-lit vanities with Gobo shadows, eliminating wall/floor splits.
     """
 
     def generate_background(
@@ -44,54 +53,40 @@ class ProceduralBackgroundGenerator(BackgroundGenerator):
         seed: int,
         width: int = 768,
         height: int = 768,
-        num_inference_steps: int = 20,
+        num_inference_steps: int = 25,
         guidance_scale: float = 7.5,
+        concept: Optional[Any] = None,
+        composition: Optional[Any] = None,
     ) -> Tuple[Image.Image, Dict[str, Any]]:
-        t0 = time.perf_counter()
-        rng = np.random.RandomState(seed % (2**31 - 1))
+        surface_type = "travertine"
+        scene_family = "editorial_minimalist_still_life"
+        lighting = "softbox"
 
-        # Generate smooth multi-color studio backdrop gradient
-        c1 = rng.randint(180, 240, size=3)
-        c2 = rng.randint(120, 200, size=3)
-        c3 = rng.randint(40, 100, size=3)
+        if concept is not None:
+            surface_type = getattr(concept, "surface", surface_type)
+            scene_family = getattr(concept, "category", getattr(concept, "environment", scene_family))
+            lighting = getattr(concept, "lighting", lighting)
 
-        y_coords = np.linspace(0, 1, height)[:, np.newaxis]
-        x_coords = np.linspace(0, 1, width)[np.newaxis, :]
+        img, meta = photographic_synthesizer.render_photographic_scene(
+            scene_family=scene_family,
+            surface_material=surface_type,
+            lighting_style=lighting,
+            seed=seed,
+            width=width,
+            height=height,
+            composition=composition,
+            concept=concept,
+        )
 
-        # Gradient calculation
-        grad = np.zeros((height, width, 3), dtype=np.float32)
-        horizon = int(height * 0.65)
-
-        # Upper wall / studio cyclorama
-        wall_grad = y_coords[:horizon] / 0.65
-        for i in range(3):
-            grad[:horizon, :, i] = c1[i] * (1.0 - wall_grad) + c2[i] * wall_grad
-
-        # Lower floor / tabletop podium
-        floor_grad = (y_coords[horizon:] - 0.65) / 0.35
-        for i in range(3):
-            grad[horizon:, :, i] = c2[i] * (1.0 - floor_grad) + c3[i] * floor_grad
-
-        # Add subtle lighting vignette
-        center_x, center_y = width / 2, height * 0.5
-        dist_from_center = np.sqrt((x_coords * width - center_x) ** 2 + (y_coords * height - center_y) ** 2)
-        max_dist = np.sqrt(center_x**2 + center_y**2)
-        vignette = 1.0 - 0.25 * (dist_from_center / max_dist)
-        grad = np.clip(grad * vignette[:, :, np.newaxis], 0, 255).astype(np.uint8)
-
-        img = Image.fromarray(grad, mode="RGB")
-        # Soft gaussian blur for smooth photographic look
-        img = img.filter(ImageFilter.GaussianBlur(radius=3))
-
-        elapsed = time.perf_counter() - t0
-        meta = {
-            "model_name": "procedural-studio-generator",
+        meta.update({
+            "model_name": "photographic-synthesizer-v4",
+            "prompt": prompt,
             "seed": seed,
             "steps": num_inference_steps,
+            "guidance_scale": guidance_scale,
             "dimensions": (width, height),
-            "generation_seconds": round(elapsed, 4),
-            "device": "cpu",
-        }
+            "device": "cpu_accelerated",
+        })
         return img, meta
 
 class LocalDiffusersGenerator(BackgroundGenerator):
@@ -150,8 +145,10 @@ class LocalDiffusersGenerator(BackgroundGenerator):
         seed: int,
         width: int = 768,
         height: int = 768,
-        num_inference_steps: int = 20,
+        num_inference_steps: int = 25,
         guidance_scale: float = 7.5,
+        concept: Optional[Any] = None,
+        composition: Optional[Any] = None,
     ) -> Tuple[Image.Image, Dict[str, Any]]:
         t0 = time.perf_counter()
 
@@ -203,3 +200,5 @@ class LocalDiffusersGenerator(BackgroundGenerator):
             logger.error("Diffusion generation failed: %s", e)
             raise GenerationError(f"Generation failed: {e}") from e
 
+# Backwards compatibility alias
+ProceduralBackgroundGenerator = PhotorealisticStudioGenerator
