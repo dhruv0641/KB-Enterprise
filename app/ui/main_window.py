@@ -216,3 +216,8 @@ class MainWindow(QMainWindow):
     def _view_project_gallery(self, project_id: str) -> None:
         self.switch_page(4)
         self.page_gallery.load_projects(select_project_id=project_id)
+
+    def closeEvent(self, event) -> None:
+        self.page_new_project.shutdown()
+        self.page_queue.shutdown()
+        super().closeEvent(event)
