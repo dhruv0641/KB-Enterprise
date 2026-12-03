@@ -22,11 +22,13 @@ class StatCard(QFrame):
 
     def __init__(self, title: str, value: str, subtitle: str = "", accent_color: str = "#6366F1", parent=None):
         super().__init__(parent)
+        self.setObjectName("StatCard")
         self.setStyleSheet(
-            f"QFrame {{ background-color: #121520; border: 1px solid #1E2332; border-radius: 10px; padding: 16px; }}"
-            f"QFrame:hover {{ border-color: #2D374D; background-color: #151926; }}"
+            "QFrame#StatCard { background-color: #121520; border: 1px solid #1E2332; border-radius: 10px; }"
+            "QFrame#StatCard:hover { border-color: #2D374D; background-color: #151926; }"
         )
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(16, 14, 16, 14)
         layout.setSpacing(6)
 
         title_lbl = QLabel(title.upper())
