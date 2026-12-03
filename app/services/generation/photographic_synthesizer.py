@@ -124,30 +124,91 @@ COLOR_MAP = {
     "slate blue": (88, 102, 120),
     "ash grey": (148, 150, 154),
     "chalk white": (246, 246, 244),
+    "cobalt": (72, 106, 156),
+    "emerald": (58, 112, 86),
+    "sage": (168, 188, 168),
+    "mustard": (208, 170, 74),
+    "ochre": (206, 158, 86),
+    "plum": (108, 78, 106),
+    "espresso": (68, 52, 44),
+    "pearl": (240, 236, 232),
+    "champagne": (224, 206, 174),
+    "cool mist": (208, 218, 226),
+    "cool slate": (104, 114, 126),
 }
 
+_COLOR_KEYWORD_HINTS: List[Tuple[str, Tuple[int, int, int]]] = [
+    ("white", (245, 244, 240)),
+    ("ivory", (244, 239, 228)),
+    ("cream", (242, 236, 224)),
+    ("sand", (222, 206, 182)),
+    ("beige", (218, 204, 184)),
+    ("grey", (175, 178, 182)),
+    ("gray", (175, 178, 182)),
+    ("black", (34, 36, 40)),
+    ("charcoal", (44, 46, 52)),
+    ("obsidian", (30, 32, 36)),
+    ("blue", (132, 166, 198)),
+    ("azure", (172, 202, 224)),
+    ("cyan", (184, 214, 226)),
+    ("green", (142, 174, 148)),
+    ("sage", (170, 188, 170)),
+    ("jade", (166, 198, 178)),
+    ("terracotta", (188, 115, 88)),
+    ("coral", (220, 154, 138)),
+    ("pink", (232, 196, 202)),
+    ("rose", (208, 168, 166)),
+    ("lavender", (182, 172, 198)),
+    ("amber", (212, 154, 82)),
+    ("gold", (216, 190, 138)),
+    ("brass", (198, 168, 108)),
+    ("bronze", (112, 92, 74)),
+    ("copper", (184, 114, 82)),
+    ("wood", (186, 154, 116)),
+    ("oak", (198, 172, 136)),
+    ("walnut", (128, 102, 82)),
+    ("stone", (204, 198, 190)),
+    ("marble", (236, 238, 240)),
+]
+
 def _get_palette_rgb(palette_names: Optional[List[str]], seed: int) -> List[Tuple[int, int, int]]:
+    rng = np.random.RandomState(seed % (2**31 - 1))
     colors: List[Tuple[int, int, int]] = []
     if palette_names:
         for name in palette_names:
             clean = name.strip().lower()
+            matched: Optional[Tuple[int, int, int]] = None
             if clean in COLOR_MAP:
-                colors.append(COLOR_MAP[clean])
+                matched = COLOR_MAP[clean]
             else:
                 for k, v in COLOR_MAP.items():
                     if k in clean or clean in k:
-                        colors.append(v)
+                        matched = v
                         break
-    if len(colors) < 3:
-        colors = [(228, 222, 214), (242, 238, 230), (195, 185, 170)]
+            if matched is None:
+                for kw, v in _COLOR_KEYWORD_HINTS:
+                    if kw in clean:
+                        matched = v
+                        break
+            if matched is not None:
+                jittered = tuple(int(np.clip(c + rng.randint(-12, 13), 34, 244)) for c in matched)
+                colors.append(jittered)
+
+    while len(colors) < 3:
+        base_hue = rng.randint(25, 245)
+        offset = rng.randint(-28, 29)
+        colors.append((
+            int(np.clip(base_hue + offset, 22, 248)),
+            int(np.clip(base_hue + rng.randint(-18, 19), 22, 248)),
+            int(np.clip(base_hue - offset, 22, 248)),
+        ))
     return colors
 
 class PhotographicSceneSynthesizer:
     """
     Renders authentic commercial product photography environments.
-    Replaces simplistic wall/floor splits with multi-layered architectural sets,
-    curved cyclorama coves, Gobo window shadows, stepped plinths, and atmospheric depth.
-    Guarantees uniqueness across hundreds of outputs.
+    Uses continuous RNG-driven geometry, architectural features, lighting direction,
+    and procedural textures so every seed produces distinct staging and lighting.
     """
 
     def render_photographic_scene(
@@ -173,8 +234,8 @@ class PhotographicSceneSynthesizer:
 
         p_colors = _get_palette_rgb(palette_names, seed)
         c_bg = np.array(p_colors[0], dtype=np.float32)
-        c_surf = np.array(p_colors[1] if len(p_colors) > 1 else p_colors[0], dtype=np.float32)
-        c_acc = np.array(p_colors[2] if len(p_colors) > 2 else p_colors[0], dtype=np.float32)
+        c_surf = np.array(p_colors[1], dtype=np.float32)
+        c_acc = np.array(p_colors[2], dtype=np.float32)
 
         # 2. Coordinates & contact alignment
         canvas = np.zeros((height, width, 3), dtype=np.float32)
@@ -187,164 +248,202 @@ class PhotographicSceneSynthesizer:
             prod_cx = float(composition.center[0])
             prod_w = float(composition.right_x - composition.left_x)
         else:
-            contact_y = int(height * 0.80)
-            prod_cx = float(width * 0.5)
-            prod_w = float(width * 0.35)
+            contact_y = int(height * rng.uniform(0.74, 0.84))
+            prod_cx = float(width * rng.uniform(0.46, 0.54))
+            prod_w = float(width * rng.uniform(0.30, 0.40))
 
-        # 3. Seamless Cyclorama Cove Backdrop & Directional Studio Lighting
-        cove_center = 0.58 + (float(seed % 11) - 5.0) * 0.02
-        cove_width = 0.08 + float(seed % 7) * 0.008
-        cove_falloff = np.exp(-((ny - cove_center) ** 2) / cove_width) * 14.0
+        # 3. Seamless Cyclorama Cove Backdrop & Continuous Directional Studio Lighting
+        cove_center = float(rng.uniform(0.46, 0.68))
+        cove_width = float(rng.uniform(0.05, 0.14))
+        cove_strength = float(rng.uniform(12.0, 24.0))
+        cove_falloff = np.exp(-((ny - cove_center) ** 2) / cove_width) * cove_strength
 
-        key_dir = -1.0 if (seed % 2 == 0) else 1.0
-        key_pos = 0.20 + (float(seed % 7) * 0.10)
-        lat_light = (1.0 - np.abs(nx - key_pos) * 1.1) * 15.0 * key_dir
+        key_dir = -1.0 if rng.rand() < 0.5 else 1.0
+        key_pos = float(rng.uniform(0.12, 0.88))
+        lat_strength = float(rng.uniform(12.0, 26.0))
+        lat_light = (1.0 - np.abs(nx - key_pos) * 1.15) * lat_strength * key_dir
 
+        warm_shift = np.array([rng.uniform(-8, 10), rng.uniform(-5, 6), rng.uniform(-10, 8)], dtype=np.float32)
         for i in range(3):
-            canvas[:, :, i] = c_bg[i] - cove_falloff + (1.0 - ny) * 12.0 + lat_light * 0.5
+            canvas[:, :, i] = (
+                c_bg[i]
+                - cove_falloff
+                + (1.0 - ny) * float(rng.uniform(10.0, 22.0))
+                + lat_light * 0.55
+                + warm_shift[i] * (1.0 - ny)
+            )
 
-        # 4. Architectural Backdrop Feature
-        if any(k in backdrop_str for k in ("slat", "fluted", "wood", "acoustic")):
-            freq = 18.0 + float(seed % 26)
-            angle = (float(seed % 7) - 3.0) * 0.04
+        # 4. Architectural Backdrop Feature (continuous RNG parameters)
+        if any(k in backdrop_str for k in ("slat", "fluted", "wood", "acoustic", "louver", "ribbed", "cedar", "pine")):
+            freq = float(rng.uniform(14.0, 46.0))
+            angle = float(rng.uniform(-0.18, 0.18))
+            phase = float(rng.uniform(0.0, math.pi))
             u = nx * math.cos(angle) + ny * math.sin(angle)
-            slats = (np.sin(u * freq * math.pi) ** 6) * 12.0
+            slats = (np.sin(u * freq * math.pi + phase) ** 4) * float(rng.uniform(10.0, 22.0))
             canvas -= slats[:, :, np.newaxis]
-        elif any(k in backdrop_str for k in ("arch", "niche", "portal")):
-            arch_cx = float(width * (0.45 + (float(seed % 7) - 3.0) * 0.03))
-            arch_cy = float(height * (0.46 + (float(seed % 5) - 2.0) * 0.02))
-            arch_rx = float(width * (0.36 + float(seed % 6) * 0.02))
-            arch_ry = float(height * (0.44 + float(seed % 5) * 0.02))
+        elif any(k in backdrop_str for k in ("arch", "niche", "portal", "doorway", "alcove", "recess")):
+            arch_cx = float(width * rng.uniform(0.32, 0.68))
+            arch_cy = float(height * rng.uniform(0.36, 0.56))
+            arch_rx = float(width * rng.uniform(0.24, 0.44))
+            arch_ry = float(height * rng.uniform(0.34, 0.52))
             dist_arch = np.sqrt(((nx * width - arch_cx) / arch_rx) ** 2 + ((ny * height - arch_cy) / arch_ry) ** 2)
             in_arch = dist_arch <= 1.0
-            canvas[in_arch] = (canvas[in_arch] * 0.72 + c_acc * 0.28) + 12.0
-            rim = np.exp(-((dist_arch - 1.0) ** 2) / 0.007) * 16.0
+            blend = float(rng.uniform(0.22, 0.48))
+            canvas[in_arch] = (canvas[in_arch] * (1.0 - blend) + c_acc * blend) + float(rng.uniform(8.0, 18.0))
+            rim = np.exp(-((dist_arch - 1.0) ** 2) / float(rng.uniform(0.004, 0.012))) * 18.0
             canvas += rim[:, :, np.newaxis]
-        elif any(k in backdrop_str for k in ("window", "sky", "sunbeam", "shaft")):
-            split_x = 0.38 + float(seed % 7) * 0.03
-            win_mask = (nx < split_x) & (ny * height < contact_y)
-            canvas[win_mask] = (canvas[win_mask] * 0.38 + np.array([236, 244, 252]) * 0.62)
-            mullion = np.exp(-((nx - split_x) ** 2) / 0.0006) * 45.0
+        elif any(k in backdrop_str for k in ("window", "sky", "sunbeam", "shaft", "glasshouse", "conservatory", "shutter")):
+            split_x = float(rng.uniform(0.25, 0.72))
+            win_side = (nx < split_x) if rng.rand() < 0.5 else (nx > split_x)
+            win_mask = win_side & (ny * height < contact_y)
+            sky_rgb = np.array([rng.uniform(210, 245), rng.uniform(222, 248), rng.uniform(232, 252)], dtype=np.float32)
+            canvas[win_mask] = canvas[win_mask] * 0.42 + sky_rgb * 0.58
+            mullion = np.exp(-((nx - split_x) ** 2) / 0.0007) * 40.0
             canvas[ny * height < contact_y] -= mullion[ny * height < contact_y, np.newaxis]
-        elif any(k in backdrop_str for k in ("mirror", "smoked", "bronze")):
-            refl_u = (nx * 0.8 + ny * 0.6) * 8.0
-            mirror_sheen = np.sin(refl_u) * 9.0
-            mirror_warmth = np.array([210, 190, 160], dtype=np.float32)
-            canvas = canvas * 0.78 + mirror_warmth * 0.22 + mirror_sheen[:, :, np.newaxis]
-        elif any(k in backdrop_str for k in ("drapery", "linen", "silk")):
-            folds = np.sin(nx * 14.0 * math.pi + float(seed % 5)) * 11.0
+        elif any(k in backdrop_str for k in ("mirror", "smoked", "bronze", "metal", "anodized")):
+            ang_u = float(rng.uniform(0.4, 1.2))
+            refl_u = (nx * ang_u + ny * (1.4 - ang_u)) * float(rng.uniform(5.0, 14.0))
+            mirror_sheen = np.sin(refl_u + float(rng.uniform(0, 3.14))) * 12.0
+            canvas = canvas * 0.72 + c_acc * 0.28 + mirror_sheen[:, :, np.newaxis]
+        elif any(k in backdrop_str for k in ("drapery", "linen", "silk", "curtain", "pleated")):
+            fold_freq = float(rng.uniform(9.0, 22.0))
+            phase = float(rng.uniform(0.0, math.tau))
+            folds = np.sin(nx * fold_freq * math.pi + phase + ny * rng.uniform(-1.5, 1.5)) * 13.0
             canvas += folds[:, :, np.newaxis]
-        elif any(k in backdrop_str for k in ("shoji", "screen", "paper")):
-            grid_x = np.abs(np.sin(nx * 10.0 * math.pi)) < 0.12
-            grid_y = np.abs(np.sin(ny * 8.0 * math.pi)) < 0.12
+        elif any(k in backdrop_str for k in ("shoji", "screen", "paper", "breeze", "panes")):
+            gx_freq = float(rng.uniform(6.0, 14.0))
+            gy_freq = float(rng.uniform(5.0, 12.0))
+            grid_x = np.abs(np.sin(nx * gx_freq * math.pi + rng.uniform(0, 1))) < 0.10
+            grid_y = np.abs(np.sin(ny * gy_freq * math.pi + rng.uniform(0, 1))) < 0.10
             grid_mask = (grid_x | grid_y) & (ny * height < contact_y)
-            canvas[grid_mask] -= 16.0
-        elif any(k in backdrop_str for k in ("concrete", "board")):
-            boards = np.sin(ny * 16.0 * math.pi) * 8.0
-            canvas += boards[:, :, np.newaxis]
-        elif any(k in backdrop_str for k in ("tile", "zellige")):
-            tiles = (np.sin(nx * 22.0 * math.pi) * np.sin(ny * 22.0 * math.pi)) * 7.5
+            canvas[grid_mask] -= 18.0
+        elif any(k in backdrop_str for k in ("concrete", "board", "colonnade", "stepped", "facade", "masonry")):
+            b_freq = float(rng.uniform(10.0, 24.0))
+            boards = np.sin(ny * b_freq * math.pi + rng.uniform(0, 2)) * 9.5
+            joints = np.sin(nx * rng.uniform(4.0, 10.0) * math.pi) * 5.5
+            canvas += (boards + joints)[:, :, np.newaxis]
+        elif any(k in backdrop_str for k in ("tile", "zellige", "brick")):
+            tx = float(rng.uniform(14.0, 30.0))
+            ty = float(rng.uniform(14.0, 30.0))
+            tiles = (np.sin(nx * tx * math.pi) * np.sin(ny * ty * math.pi)) * 8.5
             canvas += tiles[:, :, np.newaxis]
-        elif any(k in backdrop_str for k in ("botanical", "foliage")):
-            leaf_1 = np.exp(-((nx - 0.12) ** 2 + (ny - 0.20) ** 2) / 0.035) * 45.0
-            leaf_2 = np.exp(-((nx - 0.88) ** 2 + (ny - 0.25) ** 2) / 0.045) * 50.0
+        elif any(k in backdrop_str for k in ("botanical", "foliage", "greenery", "fern", "olive", "meadow", "palm")):
+            lx1, ly1 = float(rng.uniform(0.05, 0.35)), float(rng.uniform(0.10, 0.45))
+            lx2, ly2 = float(rng.uniform(0.65, 0.95)), float(rng.uniform(0.12, 0.50))
+            leaf_1 = np.exp(-((nx - lx1) ** 2 + (ny - ly1) ** 2) / float(rng.uniform(0.025, 0.06))) * 38.0
+            leaf_2 = np.exp(-((nx - lx2) ** 2 + (ny - ly2) ** 2) / float(rng.uniform(0.030, 0.07))) * 42.0
             canvas -= np.maximum(leaf_1, leaf_2)[:, :, np.newaxis]
         else:
-            trowel1 = np.sin(nx * (7.0 + (seed % 4)) + ny * 3.0) * 8.0
-            trowel2 = np.cos(ny * (8.0 + (seed % 5)) - nx * 4.0) * 7.0
+            f1 = float(rng.uniform(4.0, 14.0))
+            f2 = float(rng.uniform(5.0, 15.0))
+            p1, p2 = float(rng.uniform(0, math.tau)), float(rng.uniform(0, math.tau))
+            trowel1 = np.sin(nx * f1 + ny * rng.uniform(2.0, 6.0) + p1) * 10.0
+            trowel2 = np.cos(ny * f2 - nx * rng.uniform(2.0, 6.0) + p2) * 9.0
             canvas += (trowel1 + trowel2)[:, :, np.newaxis]
 
-        # 5. Studio Lighting & Gobo Projections
-        gobo_rot = 0.30 + float(seed % 13) * 0.06
+        # 5. Studio Lighting & Gobo Projections (continuous RNG orientation & positions)
+        gobo_rot = float(rng.uniform(0.15, 1.40))
         rot_u = nx * math.cos(gobo_rot) + ny * math.sin(gobo_rot)
 
-        if any(k in lighting_str for k in ("gobo", "shaft", "sunbeam", "window")):
-            gobo_bars = (np.sin(rot_u * 15.0) > 0.20).astype(np.float32) * 20.0
+        if any(k in lighting_str for k in ("gobo", "shaft", "sunbeam", "window", "dappled", "foliage")):
+            gobo_freq = float(rng.uniform(10.0, 24.0))
+            gobo_bars = (np.sin(rot_u * gobo_freq + rng.uniform(0, 3)) > float(rng.uniform(0.0, 0.35))).astype(np.float32) * 20.0
             canvas -= gobo_bars[:, :, np.newaxis]
         elif any(k in lighting_str for k in ("caustic", "ripple", "water")):
-            caustic = (np.sin(nx * 15.0 + ny * 11.0) * np.cos(nx * 8.0 - ny * 13.0)) ** 2 * 14.0
+            cf1, cf2 = float(rng.uniform(10.0, 20.0)), float(rng.uniform(7.0, 16.0))
+            caustic = (np.sin(nx * cf1 + ny * cf2) * np.cos(nx * cf2 - ny * cf1)) ** 2 * 16.0
             canvas += caustic[:, :, np.newaxis]
-        elif any(k in lighting_str for k in ("raking", "side")):
-            rake = np.exp(-((nx - 0.28) ** 2) / 0.16) * 22.0
+        elif any(k in lighting_str for k in ("raking", "side", "rays", "sunset", "golden")):
+            rx = float(rng.uniform(0.15, 0.85))
+            rake = np.exp(-((nx - rx) ** 2) / float(rng.uniform(0.08, 0.22))) * 24.0
             canvas += rake[:, :, np.newaxis]
-        elif any(k in lighting_str for k in ("rim", "halo")):
-            dist_c = np.sqrt((nx - 0.5) ** 2 + (ny - 0.65) ** 2)
-            halo = np.exp(-((dist_c - 0.25) ** 2) / 0.015) * 18.0
+        elif any(k in lighting_str for k in ("rim", "halo", "cove")):
+            hc_x, hc_y = float(rng.uniform(0.40, 0.60)), float(rng.uniform(0.55, 0.72))
+            halo_r = float(rng.uniform(0.20, 0.32))
+            dist_c = np.sqrt((nx - hc_x) ** 2 + (ny - hc_y) ** 2)
+            halo = np.exp(-((dist_c - halo_r) ** 2) / 0.016) * 20.0
             canvas += halo[:, :, np.newaxis]
-        elif "slice" in lighting_str:
-            slice_mask = np.exp(-((nx - 0.62) ** 2) / 0.003) * 32.0
+        elif "slice" in lighting_str or "slit" in lighting_str:
+            sx = float(rng.uniform(0.25, 0.78))
+            slice_mask = np.exp(-((nx - sx) ** 2) / float(rng.uniform(0.002, 0.008))) * 30.0
             canvas += slice_mask[:, :, np.newaxis]
-        elif "spot" in lighting_str:
-            dist_s = np.sqrt((nx - 0.5) ** 2 + (ny - 0.72) ** 2)
-            spot = np.exp(-(dist_s ** 2) / 0.08) * 20.0
+        elif "spot" in lighting_str or "dramatic" in lighting_str:
+            sx, sy = float(rng.uniform(0.35, 0.65)), float(rng.uniform(0.58, 0.78))
+            dist_s = np.sqrt((nx - sx) ** 2 + (ny - sy) ** 2)
+            spot = np.exp(-(dist_s ** 2) / float(rng.uniform(0.06, 0.14))) * 24.0
             canvas += spot[:, :, np.newaxis]
         else:
-            octa = (1.0 - np.sqrt((nx - 0.5) ** 2 + (ny - 0.4) ** 2) * 1.1) * 12.0
+            ox, oy = float(rng.uniform(0.32, 0.68)), float(rng.uniform(0.25, 0.55))
+            octa = (1.0 - np.sqrt((nx - ox) ** 2 + (ny - oy) ** 2) * 1.15) * 16.0
             canvas += octa[:, :, np.newaxis]
 
         # 6. Podium / Plinth / Surface Staging
-        plinth_y = contact_y - int(height * (0.015 + (seed % 4) * 0.008))
+        plinth_y = contact_y - int(height * rng.uniform(0.012, 0.048))
 
-        if any(k in comp_str for k in ("circular", "podium")):
-            prad_x = prod_w * (0.82 + (seed % 5) * 0.04)
-            prad_y = height * (0.065 + (seed % 4) * 0.008)
+        if any(k in surf_str + comp_str for k in ("cylindrical", "circular", "podium", "pedestal")):
+            prad_x = prod_w * float(rng.uniform(0.76, 1.10))
+            prad_y = height * float(rng.uniform(0.055, 0.095))
             dist_p = ((nx * width - prod_cx) / prad_x) ** 2 + ((ny * height - plinth_y) / prad_y) ** 2
             p_mask = (dist_p <= 1.0)
             canvas[p_mask] = c_surf
-            rim_mask = (dist_p > 0.88) & (dist_p <= 1.0)
+            rim_mask = (dist_p > 0.86) & (dist_p <= 1.0)
             canvas[rim_mask] = c_acc
-        elif any(k in comp_str for k in ("shelf", "cantilever")):
+        elif any(k in surf_str + comp_str for k in ("shelf", "cantilever", "ledge")):
             shelf_mask = (ny * height >= plinth_y)
             canvas[shelf_mask] = c_surf
-            under_shadow = np.exp(-((ny * height - plinth_y) ** 2) / 36.0) * 18.0
+            under_shadow = np.exp(-((ny * height - plinth_y) ** 2) / float(rng.uniform(24.0, 48.0))) * 20.0
             canvas -= under_shadow[:, :, np.newaxis]
-        elif any(k in comp_str for k in ("two-tier", "double", "stepped")):
-            tier1_top = plinth_y + int(height * 0.03)
+        elif any(k in surf_str + comp_str for k in ("two-tier", "double", "stepped", "riser", "block")):
+            tier1_top = plinth_y + int(height * rng.uniform(0.025, 0.045))
             tier2_top = plinth_y
             tier1_mask = (ny * height >= tier1_top)
-            canvas[tier1_mask] = c_surf * 0.92
-            tier2_w = prod_w * 0.85
+            canvas[tier1_mask] = c_surf * 0.90
+            tier2_w = prod_w * float(rng.uniform(0.75, 1.05))
             tier2_mask = (ny * height >= tier2_top) & (np.abs(nx * width - prod_cx) <= tier2_w)
             canvas[tier2_mask] = c_surf
-        elif any(k in comp_str for k in ("alcove", "recessed")):
-            alcove_floor = (ny * height >= plinth_y)
-            canvas[alcove_floor] = c_surf
-            alcove_vignette = (1.0 - np.abs(nx - 0.5) * 1.2) * 14.0
-            canvas[alcove_floor] += alcove_vignette[alcove_floor, np.newaxis]
-        elif any(k in comp_str for k in ("diagonal", "isometric")):
-            diag_line = nx * 0.35 + ny * 0.85
-            diag_mask = diag_line >= (plinth_y / float(height)) * 0.85 + 0.15
+        elif any(k in surf_str + comp_str for k in ("split", "diagonal", "three-quarter")):
+            slope = float(rng.uniform(0.18, 0.45)) * (1.0 if rng.rand() < 0.5 else -1.0)
+            diag_line = nx * slope + ny * 0.88
+            thresh = (plinth_y / float(height)) * 0.88 + slope * 0.5
+            diag_mask = diag_line >= thresh
             canvas[diag_mask] = c_surf
-            chamfer_d = np.exp(-((diag_line - ((plinth_y / float(height)) * 0.85 + 0.15)) ** 2) / 0.0008) * 18.0
+            chamfer_d = np.exp(-((diag_line - thresh) ** 2) / 0.0009) * 18.0
             canvas += chamfer_d[:, :, np.newaxis]
         else:
             stage_mask = (ny * height >= plinth_y)
             canvas[stage_mask] = c_surf
-            chamfer = np.exp(-((ny * height - plinth_y) ** 2) / 5.0) * 20.0
+            chamfer = np.exp(-((ny * height - plinth_y) ** 2) / float(rng.uniform(4.0, 9.0))) * 20.0
             canvas += chamfer[:, :, np.newaxis]
 
         # 7. Surface Material Texture Shaders
         surf_region = (ny * height >= plinth_y)
-        if "marble" in surf_str:
-            vein_coord = nx[surf_region] * 1.8 + ny[surf_region] * 0.9 + (seed % 7) * 0.2
-            vein = np.sin(vein_coord * 16.0) * np.cos(vein_coord * 8.0)
-            vein_dark = (vein > 0.84).astype(np.float32) * 16.0
+        if any(k in surf_str for k in ("marble", "onyx", "alabaster")):
+            angle_m = float(rng.uniform(0.5, 2.2))
+            freq_m = float(rng.uniform(10.0, 22.0))
+            vein_coord = nx[surf_region] * angle_m + ny[surf_region] * (2.5 - angle_m) + float(rng.uniform(0, 5))
+            vein = np.sin(vein_coord * freq_m) * np.cos(vein_coord * (freq_m * 0.5))
+            vein_dark = (vein > 0.78).astype(np.float32) * 18.0
             canvas[surf_region] -= vein_dark[:, np.newaxis]
-        elif any(k in surf_str for k in ("wood", "oak", "pine", "teak", "walnut", "hinoki")):
-            grain = np.sin(ny[surf_region] * (100.0 + (seed % 30)) * math.pi) * 6.5
+        elif any(k in surf_str for k in ("wood", "oak", "pine", "teak", "walnut", "hinoki", "cypress", "ebony", "ash")):
+            g_freq = float(rng.uniform(75.0, 145.0))
+            grain = np.sin(ny[surf_region] * g_freq * math.pi + np.sin(nx[surf_region] * 6.0) * 1.2) * 7.5
             canvas[surf_region] += grain[:, np.newaxis]
-        elif "terrazzo" in surf_str:
-            agg = np.sin(nx[surf_region] * 34.0) * np.cos(ny[surf_region] * 28.0)
-            agg_chips = (agg > 0.65).astype(np.float32) * 12.0
+        elif any(k in surf_str for k in ("terrazzo", "quartz", "coral")):
+            tf1, tf2 = float(rng.uniform(24.0, 44.0)), float(rng.uniform(22.0, 40.0))
+            agg = np.sin(nx[surf_region] * tf1) * np.cos(ny[surf_region] * tf2)
+            agg_chips = (agg > 0.60).astype(np.float32) * 14.0
             canvas[surf_region] -= agg_chips[:, np.newaxis]
-        elif any(k in surf_str for k in ("slate", "basalt", "obsidian", "lava")):
-            cleft = (np.sin(nx[surf_region] * 12.0 + ny[surf_region] * 8.0) > 0.5).astype(np.float32) * 9.0
+        elif any(k in surf_str for k in ("slate", "basalt", "obsidian", "lava", "granite")):
+            sf1, sf2 = float(rng.uniform(8.0, 18.0)), float(rng.uniform(6.0, 14.0))
+            cleft = (np.sin(nx[surf_region] * sf1 + ny[surf_region] * sf2) > 0.4).astype(np.float32) * 11.0
             canvas[surf_region] -= cleft[:, np.newaxis]
         elif any(k in surf_str for k in ("travertine", "limestone", "sandstone")):
-            bands = np.sin(ny[surf_region] * 45.0) * 4.5
+            bf = float(rng.uniform(30.0, 60.0))
+            bands = np.sin(ny[surf_region] * bf + np.sin(nx[surf_region] * 5.0)) * 5.5
             canvas[surf_region] += bands[:, np.newaxis]
         else:
-            mc_trowel = (np.sin(nx[surf_region] * 18.0) * np.cos(ny[surf_region] * 15.0)) * 5.0
+            mf1, mf2 = float(rng.uniform(12.0, 26.0)), float(rng.uniform(12.0, 24.0))
+            mc_trowel = (np.sin(nx[surf_region] * mf1) * np.cos(ny[surf_region] * mf2)) * 6.5
             canvas[surf_region] += mc_trowel[:, np.newaxis]
 
         # 8. Product Contact Ambient Occlusion Shadow
@@ -355,11 +454,11 @@ class PhotographicSceneSynthesizer:
         contact_ao = np.exp(-(dist_sx**2 + dist_sy**2)) * 38.0
         canvas -= contact_ao[:, :, np.newaxis]
 
-        # 9. Clip, PIL convert, Filmic micro-grain
-        canvas = np.clip(canvas, 0.0, 255.0).astype(np.uint8)
+        # 9. Clip gently (avoid flat shadow/highlight clipping), PIL convert, Filmic micro-grain
+        canvas = np.clip(canvas, 12.0, 246.0).astype(np.uint8)
         img = Image.fromarray(canvas, mode="RGB")
         arr = np.array(img, dtype=np.float32)
-        grain = rng.normal(0.0, 2.4, size=arr.shape).astype(np.float32)
+        grain = rng.normal(0.0, 2.5, size=arr.shape).astype(np.float32)
         arr = np.clip(arr + grain, 0.0, 255.0).astype(np.uint8)
         final_img = Image.fromarray(arr, mode="RGB")
 
