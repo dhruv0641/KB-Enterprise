@@ -20,13 +20,13 @@ class StudioSettings(BaseModel):
     # V3 Maximum Quality-First Generation Settings
     quality_mode: Literal["standard", "high_quality", "maximum_quality"] = Field(
         default="maximum_quality",
-        description="V3 quality mode: maximum_quality (4+ candidates, score >= 88, 5 independent gates), high_quality (3 candidates, score >= 80), standard (1 candidate)"
+        description="Quality mode: maximum_quality (4+ candidates), high_quality (3 candidates), standard (1 candidate)"
     )
-    candidates_per_output: int = Field(default=4, description="Number of candidate backgrounds generated per output (minimum 4 in V3 Maximum Quality)")
-    min_quality_score: float = Field(default=88.0, description="Minimum AI quality score (0-100) to accept a background (threshold 88.0 in V3)")
+    candidates_per_output: int = Field(default=3, ge=2, le=8, description="Number of candidate backgrounds generated per output")
+    min_quality_score: float = Field(default=88.0, description="Minimum automated image-check score (0-100) to accept a background")
     min_artifact_score: float = Field(default=90.0, description="Minimum artifact-cleanliness score (0-100) to accept a background (threshold 90.0 in V3)")
     reject_gradients: bool = Field(default=True, description="Strictly reject flat or gradient-only backgrounds in favor of photorealistic environments")
-    first_review_checkpoint: int = Field(default=5, description="Pause after N outputs for human quality checkpoint review")
+    first_review_checkpoint: int = Field(default=0, description="Disabled by default so batches complete continuously without auto-pausing")
 
     # Product preservation & output
     strict_product_preservation: bool = Field(default=True, description="Strict 100% exact RGB preservation on opaque pixels")
@@ -40,11 +40,11 @@ class StudioSettings(BaseModel):
     # Hardware & Performance
     low_vram_mode: bool = Field(default=True, description="Enable CPU offload and attention slicing for <=4GB VRAM")
     device_preference: Literal["auto", "cuda", "cpu"] = "auto"
-    diffusion_steps: int = 25
+    diffusion_steps: int = 16
     guidance_scale: float = 7.5
 
     # Models
-    segmentation_engine: Literal["rembg-u2net", "rembg-isnet"] = "rembg-u2net"
+    segmentation_engine: Literal["rembg-birefnet", "rembg-isnet", "rembg-u2net"] = "rembg-birefnet"
     diffusion_model_id: str = "runwayml/stable-diffusion-v1-5"
     diffusion_scheduler: str = "DPMSolverMultistepScheduler"
 
@@ -55,7 +55,8 @@ class StudioSettings(BaseModel):
     # Uniqueness & Duplicate Filtering
     exact_duplicate_rejection: bool = True
     phash_rejection: bool = True
-    phash_threshold: int = Field(default=6, description="Max hamming distance to consider duplicates (lower = stricter)")
+    phash_threshold: int = Field(default=12, description="Maximum pHash distance treated as a near-duplicate")
+    dhash_threshold: int = Field(default=4, description="Maximum dHash distance treated as a repeated layout")
     max_duplicate_retries: int = 5
 
     # V5 4K Enhancement Pipeline
@@ -84,6 +85,14 @@ class StudioSettings(BaseModel):
         try:
             with open(target_path, "r", encoding="utf-8") as f:
                 data = json.load(f)
+            # Legacy defaults allowed visually repeated studio layouts through.
+            # Upgrade those legacy defaults transparently on load.
+            if data.get("phash_threshold") in (6, 10):
+                data["phash_threshold"] = 12
+            if data.get("dhash_threshold") in (1, 3):
+                data["dhash_threshold"] = 4
+            if data.get("first_review_checkpoint") == 5:
+                data["first_review_checkpoint"] = 0
             return cls(**data)
         except Exception as e:
             logger.warning("Could not load settings from %s, using defaults: %s", target_path, e)
