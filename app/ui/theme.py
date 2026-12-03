@@ -1,6 +1,17 @@
 """Modern, sleek, premium dark theme stylesheet and UI design tokens for RAJA AI Product Studio."""
 
 from __future__ import annotations
+from typing import Optional
+from PySide6.QtCore import QEvent, QObject, Qt
+from PySide6.QtGui import QWheelEvent
+from PySide6.QtWidgets import (
+    QAbstractSpinBox,
+    QApplication,
+    QComboBox,
+    QScrollArea,
+    QTextEdit,
+    QWidget,
+)
 
 RAJA_STYLE = """
 /* Global Window & Font Settings */
@@ -16,6 +27,20 @@ QWidget {
     color: #E2E8F0;
     selection-background-color: #6366F1;
     selection-color: #FFFFFF;
+}
+
+QLabel, QCheckBox, QRadioButton {
+    background-color: transparent;
+    border: none;
+}
+
+QScrollArea {
+    background-color: transparent;
+    border: none;
+}
+
+QScrollArea > QWidget > QWidget {
+    background-color: transparent;
 }
 
 /* Sidebar Navigation */
@@ -115,12 +140,22 @@ QPushButton.Danger:hover {
 }
 
 /* Input Fields & Controls */
-QLineEdit, QTextEdit, QPlainTextEdit, QSpinBox, QComboBox {
+QLineEdit, QSpinBox, QComboBox {
     background-color: #141722;
     color: #F8FAFC;
     border: 1px solid #262D3D;
     border-radius: 8px;
-    padding: 8px 12px;
+    padding: 6px 10px;
+    min-height: 22px;
+    font-size: 13px;
+}
+
+QTextEdit, QPlainTextEdit {
+    background-color: #141722;
+    color: #F8FAFC;
+    border: 1px solid #262D3D;
+    border-radius: 8px;
+    padding: 6px 10px;
     font-size: 13px;
 }
 
@@ -198,19 +233,20 @@ QHeaderView::section {
 
 /* Scrollbars */
 QScrollBar:vertical {
-    background-color: transparent;
-    width: 8px;
-    margin: 0;
+    background-color: #0E1119;
+    width: 10px;
+    border-radius: 5px;
+    margin: 2px 0 2px 2px;
 }
 
 QScrollBar::handle:vertical {
-    background-color: #262D3D;
+    background-color: #334155;
     border-radius: 4px;
-    min-height: 24px;
+    min-height: 28px;
 }
 
 QScrollBar::handle:vertical:hover {
-    background-color: #3B465E;
+    background-color: #6366F1;
 }
 
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
@@ -233,8 +269,8 @@ QScrollBar::handle:horizontal {
 QGroupBox {
     border: 1px solid #1E2330;
     border-radius: 10px;
-    margin-top: 14px;
-    padding: 18px 14px 14px 14px;
+    margin-top: 12px;
+    padding: 16px 12px 12px 12px;
     font-weight: 600;
     font-size: 13px;
     color: #E2E8F0;
@@ -257,23 +293,74 @@ QCheckBox {
 }
 
 QCheckBox::indicator {
-    width: 18px;
-    height: 18px;
-    border: 1px solid #2B3346;
+    width: 16px;
+    height: 16px;
+    border: 2px solid #475569;
     border-radius: 4px;
-    background-color: #141722;
+    background-color: #0F172A;
 }
 
 QCheckBox::indicator:hover {
-    border-color: #6366F1;
+    border-color: #818CF8;
 }
 
 QCheckBox::indicator:checked {
     background-color: #6366F1;
-    border-color: #818CF8;
-    image: none;
+    border: 3px solid #E0E7FF;
 }
 """
 
 # Alias for backwards compatibility
 STUDIO_STYLE = RAJA_STYLE
+
+
+class ScrollWheelGuard(QObject):
+    """Forwards unfocused mouse-wheel scrolling to the enclosing QScrollArea without mutating fields."""
+
+    def __init__(self, scroll_area: Optional[QScrollArea] = None, parent: Optional[QObject] = None) -> None:
+        super().__init__(parent or scroll_area)
+        self.scroll_area = scroll_area
+
+    def eventFilter(self, obj: QObject, event: QEvent) -> bool:
+        if event.type() != QEvent.Type.Wheel:
+            return False
+
+        # QAbstractScrollArea widgets (like QTextEdit) deliver wheel events to their viewport child.
+        owner = obj.parent() if obj.objectName() == "qt_scrollarea_viewport" else obj
+        if isinstance(owner, QComboBox) and owner.view().isVisible():
+            return False
+        if isinstance(owner, QTextEdit) and owner.verticalScrollBar().maximum() > 0:
+            return False
+
+        if self.scroll_area is not None:
+            forwarded = QWheelEvent(
+                event.position(),
+                event.globalPosition(),
+                event.pixelDelta(),
+                event.angleDelta(),
+                event.buttons(),
+                event.modifiers(),
+                event.phase(),
+                event.inverted(),
+                event.source(),
+            )
+            QApplication.sendEvent(self.scroll_area.viewport(), forwarded)
+
+        event.ignore()
+        return True
+
+
+def install_scroll_wheel_guard(
+    scroll_area: Optional[QScrollArea],
+    *widgets: QWidget,
+    parent: Optional[QObject] = None,
+) -> ScrollWheelGuard:
+    """Install wheel protection so scrolling passes through inputs to scroll_area without changing values."""
+    guard = ScrollWheelGuard(scroll_area=scroll_area, parent=parent or scroll_area)
+    for widget in widgets:
+        if isinstance(widget, (QComboBox, QAbstractSpinBox)):
+            widget.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        widget.installEventFilter(guard)
+        if isinstance(widget, QTextEdit) and widget.viewport() is not None:
+            widget.viewport().installEventFilter(guard)
+    return guard
