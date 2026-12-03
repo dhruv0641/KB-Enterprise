@@ -46,6 +46,7 @@ class Project:
 
         self.source_image_path = self.input_dir / "original_source.png"
         self.mask_path = self.masks_dir / "product_mask.png"
+        self.foreground_rgba_path = self.masks_dir / "product_foreground_rgba.png"
         self.mask_preview_path = self.masks_dir / "mask_preview.png"
         self.project_json_path = self.root_dir / "project.json"
 
