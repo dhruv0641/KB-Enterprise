@@ -149,7 +149,7 @@ class SuperResolutionEngine:
         enhanced_np = self.enhance_luminance_details(img_np, strength=strength)
 
         # Step 3: Subtle filmic micro-texture at high resolution to avoid artificial digital smoothness
-        rng = np.random.RandomState(42)
+        rng = np.random.default_rng()
         grain = rng.normal(0.0, 1.2, size=enhanced_np.shape).astype(np.float32)
         out_np = np.clip(enhanced_np.astype(np.float32) + grain, 0, 255).astype(np.uint8)
 
