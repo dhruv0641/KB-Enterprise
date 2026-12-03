@@ -12,8 +12,8 @@ from app.services.project_service import ProjectService
 from app.services.generation.diffusion_generator import ProceduralBackgroundGenerator
 from app.storage.database import Database
 
-def test_end_to_end_batch_and_checkpoint_recovery(tmp_path: Path):
-    # Setup isolated test paths
+def test_end_to_end_batch_and_checkpoint_recovery(tmp_path: Path, monkeypatch):
+    # Setup isolated test paths and wire module singletons to the temp sandbox
     test_paths = PathManager(data_root=tmp_path)
     test_paths.ensure_directories()
     test_db = Database(test_paths.db_path)
@@ -26,8 +26,14 @@ def test_end_to_end_batch_and_checkpoint_recovery(tmp_path: Path):
     input_file = tmp_path / "test_product.png"
     src_img.save(input_file)
 
-    # 2. Create project
+    # 2. Create project inside isolated sandbox
     proj_svc = ProjectService(path_manager=test_paths)
+    import app.services.job_service as job_mod
+    import app.services.project_service as proj_mod
+    monkeypatch.setattr(proj_mod, "db", test_db)
+    monkeypatch.setattr(job_mod, "db", test_db)
+    monkeypatch.setattr(job_mod, "project_service", proj_svc)
+
     project = proj_svc.create_project(
         name="E2E_Test",
         source_image_path=input_file,
