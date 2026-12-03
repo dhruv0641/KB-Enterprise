@@ -71,12 +71,70 @@ class Compositor:
         shadow_arr = np.array(blurred_shadow, dtype=np.float32) * opacity
         return Image.fromarray(np.clip(shadow_arr, 0, 255).astype(np.uint8), mode="L")
 
+    def generate_grounded_contact_shadow(
+        self,
+        mask: Image.Image,
+        lighting_hint: str = "",
+        opacity: float = 0.48,
+    ) -> Image.Image:
+        """
+        Generate a grounded tabletop contact shadow localized beneath the product base.
+        Never darkens the upper silhouette against distant walls.
+        """
+        mask_l = mask.convert("L")
+        w, h = mask_l.size
+        mask_arr = np.array(mask_l, dtype=np.uint8)
+        ys, xs = np.where(mask_arr > 128)
+        if ys.size == 0:
+            return Image.new("L", (w, h), 0)
+
+        y_min, y_max = int(np.min(ys)), int(np.max(ys))
+        prod_h = max(1, y_max - y_min + 1)
+        foot_band = max(4, int(round(prod_h * 0.07)))
+        foot_mask = (ys >= (y_max - foot_band))
+        foot_xs = xs[foot_mask]
+        if foot_xs.size == 0:
+            foot_xs = xs
+
+        base_left = int(np.min(foot_xs))
+        base_right = int(np.max(foot_xs))
+        base_w = max(8, base_right - base_left + 1)
+        base_cx = 0.5 * (base_left + base_right)
+        base_cy = float(min(h - 2, y_max + max(1, int(round(prod_h * 0.01)))))
+
+        light_l = (lighting_hint or "").lower()
+        shift_x = 0.0
+        if "from left" in light_l or "upper left" in light_l:
+            shift_x = base_w * 0.16
+        elif "from right" in light_l or "high right" in light_l:
+            shift_x = -base_w * 0.16
+
+        yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+
+        # Tight ambient-occlusion crease directly under the base edge
+        rx_ao = max(6.0, base_w * 0.54)
+        ry_ao = max(3.0, prod_h * 0.025)
+        dist_ao = ((xx - base_cx) / rx_ao) ** 2 + ((yy - base_cy) / ry_ao) ** 2
+        ao_shadow = np.exp(-dist_ao * 1.45) * opacity
+
+        # Softer directional tabletop falloff ellipse
+        rx_cast = max(10.0, base_w * 0.78)
+        ry_cast = max(6.0, prod_h * 0.058)
+        cast_cy = float(min(h - 2, y_max + max(3, int(round(prod_h * 0.028)))))
+        dist_cast = ((xx - (base_cx + shift_x)) / rx_cast) ** 2 + ((yy - cast_cy) / ry_cast) ** 2
+        cast_shadow = np.exp(-dist_cast * 1.35) * (opacity * 0.55)
+
+        combined = np.maximum(ao_shadow, cast_shadow) * 255.0
+        return Image.fromarray(np.clip(combined, 0, 255).astype(np.uint8), mode="L")
+
     def composite(
         self,
         foreground: Image.Image,
         mask: Image.Image,
         background: Image.Image,
         apply_shadow: bool = False,
+        edge_foreground: Optional[Image.Image] = None,
+        lighting_hint: str = "",
     ) -> Image.Image:
         """
         Strictly composite original product foreground over generated background.
@@ -96,14 +154,20 @@ class Compositor:
         bg_prepared = self.resize_and_crop_background(background.convert("RGB"), target_size)
 
         fg_arr = np.array(fg_rgb, dtype=np.uint8)
+        edge_fg_arr = fg_arr
+        if edge_foreground is not None:
+            edge_fg = edge_foreground.convert("RGB")
+            if edge_fg.size != target_size:
+                edge_fg = edge_fg.resize(target_size, Image.Resampling.LANCZOS)
+            edge_fg_arr = np.array(edge_fg, dtype=np.uint8)
         bg_arr = np.array(bg_prepared, dtype=np.uint8)
         mask_arr = np.array(mask_l, dtype=np.uint8)
 
-        # Optional contact shadow applied to background only
+        # Optional grounded base contact shadow applied strictly to background pixels
         if apply_shadow:
-            shadow_mask = self.generate_contact_shadow(mask_l)
+            shadow_mask = self.generate_grounded_contact_shadow(mask_l, lighting_hint=lighting_hint)
             shadow_arr = np.array(shadow_mask, dtype=np.float32) / 255.0
-            # Darken background pixels where shadow falls (black contact shadow)
+            # Darken background pixels where base contact shadow falls
             for c in range(3):
                 bg_arr[:, :, c] = np.clip(
                     bg_arr[:, :, c].astype(np.float32) * (1.0 - shadow_arr), 0, 255
@@ -124,7 +188,9 @@ class Compositor:
         edge_mask = (~opaque_mask) & (~bg_mask)
         if np.any(edge_mask):
             alpha_edge = (mask_arr[edge_mask].astype(np.float32) / 255.0)[:, np.newaxis]
-            fg_edge = fg_arr[edge_mask].astype(np.float32)
+            # Use background-decontaminated colors only on soft edge pixels.
+            # Fully opaque product pixels remain exact copies of the source RGB.
+            fg_edge = edge_fg_arr[edge_mask].astype(np.float32)
             bg_edge = bg_arr[edge_mask].astype(np.float32)
             blended = np.round(fg_edge * alpha_edge + bg_edge * (1.0 - alpha_edge))
             composite_arr[edge_mask] = np.clip(blended, 0, 255).astype(np.uint8)
