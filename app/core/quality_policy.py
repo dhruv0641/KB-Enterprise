@@ -17,12 +17,12 @@ class QualityPolicy(BaseModel):
 
     policy_version: str = "3.0"
     processing_mode: Literal["standard", "high_quality", "maximum_quality"] = "maximum_quality"
-    selected_model_id: str = "raja/studio-physical-pbr-v3"
-    selected_model_revision: str = "v3.0.0"
+    selected_model_id: str = "runwayml/stable-diffusion-v1-5"
+    selected_model_revision: str = "configured"
     generation_resolution: Tuple[int, int] = (768, 768)
-    inference_steps: int = 25
-    candidate_count: int = Field(default=4, description="At least 4 candidate backgrounds per final output in Maximum Quality")
-    min_overall_score: float = Field(default=88.0, description="Minimum overall AI quality score (0-100) to accept a background")
+    inference_steps: int = 30
+    candidate_count: int = Field(default=4, description="Candidate backgrounds evaluated per final output")
+    min_overall_score: float = Field(default=88.0, description="Minimum automated image-check score (0-100) to accept a background")
     min_artifact_score: float = Field(default=90.0, description="Minimum artifact-cleanliness score (0-100)")
     mandatory_gates: List[str] = Field(
         default_factory=lambda: [
@@ -49,7 +49,7 @@ class QualityPolicy(BaseModel):
         }
     )
     quantization_settings: Dict[str, Any] = Field(default_factory=lambda: {"mode": "none"})
-    accepted_fallback_list: List[str] = Field(default_factory=lambda: ["raja/studio-physical-pbr-v3"])
+    accepted_fallback_list: List[str] = Field(default_factory=list)
     audit_events: List[Dict[str, Any]] = Field(default_factory=list)
 
     def record_change(self, field_name: str, old_val: Any, new_val: Any, reason: str) -> None:
