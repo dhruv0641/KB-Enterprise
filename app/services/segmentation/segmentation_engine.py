@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 import logging
+import threading
 from abc import ABC, abstractmethod
 from pathlib import Path
 from typing import Optional, Tuple
@@ -12,6 +13,8 @@ from app.core.exceptions import SegmentationError
 from app.services.image_service import save_image_atomically
 
 logger = logging.getLogger("studio.segmentation")
+_SESSION_CACHE = {}
+_SESSION_LOCK = threading.Lock()
 
 class BaseSegmentationEngine(ABC):
     """Abstract interface for foreground segmentation engines."""
@@ -22,51 +25,69 @@ class BaseSegmentationEngine(ABC):
         pass
 
 class RembgSegmentationEngine(BaseSegmentationEngine):
-    """Local foreground segmentation powered by rembg / ONNX."""
+    """Local foreground matting powered by rembg / ONNX."""
 
-    def __init__(self, model_name: str = "u2net") -> None:
+    def __init__(self, model_name: str = "birefnet-general") -> None:
         self.model_name = model_name
         self._session = None
 
     def _get_session(self):
-        if self._session is None:
-            try:
-                import rembg
-                self._session = rembg.new_session(self.model_name)
-                logger.info("rembg session initialized with model: %s", self.model_name)
-            except Exception as e:
-                logger.error("Failed to initialize rembg session: %s", e)
-                raise SegmentationError(f"Segmentation model initialization failed: {e}") from e
+        if self._session is not None:
+            return self._session
+        try:
+            with _SESSION_LOCK:
+                if self.model_name not in _SESSION_CACHE:
+                    import rembg
+                    _SESSION_CACHE[self.model_name] = rembg.new_session(self.model_name)
+                    logger.info("rembg session initialized with model: %s", self.model_name)
+                self._session = _SESSION_CACHE[self.model_name]
+        except Exception as e:
+            logger.error("Failed to initialize rembg session: %s", e)
+            raise SegmentationError(f"Segmentation model initialization failed: {e}") from e
         return self._session
 
-    def generate_mask(self, image: Image.Image) -> Image.Image:
+    def generate_cutout(self, image: Image.Image) -> Image.Image:
         """
-        Generate foreground alpha mask.
-        Returns PIL Image in 'L' mode with identical dimensions to input image.
+        Return a soft RGBA cutout with decontaminated edge colors.
+
+        Soft coverage avoids the hard, stair-stepped contour created by mask
+        thresholding. Decontamination removes the old background color from
+        semi-transparent edge pixels before they are composited onto a new scene.
         """
         try:
             import rembg
             session = self._get_session()
             orig_size = image.size
 
-            # rembg with only_mask=True returns a grayscale PIL mask
-            mask = rembg.remove(
-                image,
+            work_img = image.convert("RGB")
+            max_seg_edge = 1600
+            if max(orig_size) > max_seg_edge:
+                scale = max_seg_edge / float(max(orig_size))
+                work_size = (
+                    max(32, int(round(orig_size[0] * scale))),
+                    max(32, int(round(orig_size[1] * scale))),
+                )
+                work_img = work_img.resize(work_size, Image.Resampling.LANCZOS)
+
+            cutout = rembg.remove(
+                work_img,
                 session=session,
-                only_mask=True,
-                post_process_mask=True,
+                only_mask=False,
+                post_process_mask=False,
+                decontaminate=True,
             )
-
-            # Ensure 'L' mode and exact dimension match
-            mask_l = mask.convert("L")
-            if mask_l.size != orig_size:
-                mask_l = mask_l.resize(orig_size, Image.Resampling.BILINEAR)
-
-            return mask_l
+            cutout = cutout.convert("RGBA")
+            if cutout.size != orig_size:
+                cutout = cutout.resize(orig_size, Image.Resampling.LANCZOS)
+            return cutout
 
         except Exception as e:
-            logger.error("Error generating segmentation mask: %s", e)
-            raise SegmentationError(f"Mask generation failed: {str(e)}") from e
+            logger.error("Error generating foreground cutout: %s", e)
+            raise SegmentationError(f"Foreground matting failed: {str(e)}") from e
+
+    def generate_mask(self, image: Image.Image) -> Image.Image:
+        """Generate a soft single-channel foreground alpha mask."""
+        return self.generate_cutout(image).getchannel("A")
 
 class FallbackThresholdEngine(BaseSegmentationEngine):
     """Deterministic fallback segmentation using Otsu thresholding / edge saliency."""
