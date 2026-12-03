@@ -80,8 +80,12 @@ class CompositionAnalyzer:
         top_y = int(y_min)
 
         # Perspective & Horizon calculation:
-        # Ground plane horizon line sits typically slightly above the product center or 35-50% from top
-        if bottom_y > h * 0.80:
+        # Tall upright bottles/packaging photographed from front elevation need an
+        # eye-level standing studio horizon so backgrounds never render overhead tables.
+        if aspect < 0.90:
+            perspective = "tabletop_eye_level"
+            horizon_y = int(np.clip(bottom_y - prod_h * 0.32, h * 0.28, h * 0.56))
+        elif bottom_y > h * 0.80:
             horizon_y = int(h * 0.52)
             perspective = "elevated_three_quarter"
         elif bottom_y > h * 0.65:
