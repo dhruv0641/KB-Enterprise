@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
 
 from app.services.project_service import project_service
 from app.storage.database import db
+from app.ui.theme import install_scroll_wheel_guard
 
 class GalleryPage(QWidget):
     """Output Gallery with side-by-side comparison and verification traceability."""
@@ -54,12 +55,17 @@ class GalleryPage(QWidget):
         
         header_box.addWidget(h1)
         header_box.addWidget(subtitle)
-        header.addLayout(header_box)
-        header.addStretch()
+        header.setSpacing(10)
+        header.addLayout(header_box, 1)
 
         self.project_combo = QComboBox()
-        self.project_combo.setMinimumWidth(240)
+        self.project_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.project_combo.setMinimumContentsLength(8)
+        self.project_combo.setMinimumWidth(160)
+        self.project_combo.setMaximumWidth(260)
+        self.project_combo.setMinimumHeight(34)
         self.project_combo.currentIndexChanged.connect(self._on_project_changed)
+        self._wheel_guard = install_scroll_wheel_guard(None, self.project_combo, parent=self)
 
         self.export_report_btn = QPushButton("📊 Export Report")
         self.export_report_btn.setStyleSheet(
@@ -99,10 +105,12 @@ class GalleryPage(QWidget):
 
         # Right: Detail Inspector
         inspector_frame = QFrame()
+        inspector_frame.setObjectName("InspectorCard")
         inspector_frame.setStyleSheet(
-            "QFrame { background-color: #121520; border: 1px solid #1E2332; border-radius: 10px; padding: 16px; }"
+            "QFrame#InspectorCard { background-color: #121520; border: 1px solid #1E2332; border-radius: 10px; }"
         )
         insp_vbox = QVBoxLayout(inspector_frame)
+        insp_vbox.setContentsMargins(16, 16, 16, 16)
         insp_vbox.setSpacing(12)
 
         insp_title = QLabel("Photo Inspector")
@@ -166,7 +174,8 @@ class GalleryPage(QWidget):
         self.project_combo.clear()
         projects = db.list_projects()
 
-        sel_idx = 0
+        sel_idx = None
+        first_non_empty_idx = None
         for idx, p in enumerate(projects):
             name_clean = p['name']
             if len(name_clean) > 30:
@@ -175,6 +184,10 @@ class GalleryPage(QWidget):
             self.project_combo.addItem(label, p["id"])
             if select_project_id and p["id"] == select_project_id:
                 sel_idx = idx
+            elif first_non_empty_idx is None and int(p.get("completed_quantity") or 0) > 0:
+                first_non_empty_idx = idx
+        if sel_idx is None:
+            sel_idx = first_non_empty_idx if first_non_empty_idx is not None else 0
 
         self.project_combo.blockSignals(False)
         if projects:
@@ -241,15 +254,14 @@ class GalleryPage(QWidget):
             except Exception:
                 pass
 
-        quality_eval = sidecar_info.get("quality_gate_evaluation", sidecar_info.get("ai_quality_evaluation", {}))
+        quality_eval = sidecar_info.get("image_quality_checks", {})
         cand_select = sidecar_info.get("candidate_selection", {})
         scene_plan = sidecar_info.get("scene_plan", {})
         bg_gen = sidecar_info.get("background_generation", {})
 
-        q_score = quality_eval.get("overall_score", 91.5)
-        p_score = quality_eval.get("photorealism_score", 92.0)
-        c_passed = cand_select.get("viable_candidates_passed", 3)
-        c_total = cand_select.get("total_candidates_generated", 3)
+        q_score = quality_eval.get("overall_score")
+        c_passed = cand_select.get("viable_candidates_passed")
+        c_total = cand_select.get("total_candidates_generated")
         surface_name = bg_gen.get("surface_material", scene_plan.get("surface", "Natural Stone"))
 
         # Check for 4K enhanced asset
@@ -258,10 +270,19 @@ class GalleryPage(QWidget):
         self.open_4k_btn.setVisible(self._current_4k_path is not None)
         enh_badge = "<br><b>4K Cinema:</b> <font color='#34D399'>💎 3840x3200 Ultra-HD Ready</font>" if self._current_4k_path else ""
 
+        quality_line = (
+            f"<b>Automated image checks (estimate):</b> {q_score:.1f} / 100<br>"
+            if isinstance(q_score, (int, float)) else
+            "<b>Automated image checks:</b> unavailable for this output<br>"
+        )
+        candidates_line = (
+            f"<b>Candidate Selection:</b> Top ranked out of {c_total} candidates ({c_passed} passed hard checks)<br>"
+            if isinstance(c_total, int) and isinstance(c_passed, int) else ""
+        )
         details_text = (
             f"<b>Photo Number:</b> #{out['sequence_number']:02d}<br>"
-            f"<b>AI Quality Score:</b> <font color='#34D399'><b>{q_score:.1f} / 100</b></font> (Photorealism: {p_score:.1f}%)<br>"
-            f"<b>Candidate Selection:</b> Top ranked out of {c_total} evaluated candidates ({c_passed} viable)<br>"
+            f"{quality_line}"
+            f"{candidates_line}"
             f"<b>Surface & Scene:</b> {surface_name}<br>"
             f"<b>Product Protection:</b> <font color='#34D399'>100.0% Byte-for-Byte Exact Match</font><br>"
             f"<b>Format:</b> Lossless PNG (Master Quality){enh_badge}<br>"
