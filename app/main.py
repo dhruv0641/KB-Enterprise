@@ -16,6 +16,13 @@ root_dir = Path(__file__).resolve().parent.parent
 if str(root_dir) not in sys.path:
     sys.path.insert(0, str(root_dir))
 
+# Keep --smoke-test isolated from the user's production studio database and Projects folder.
+_SMOKE_TMP_DIR = None
+if "--smoke-test" in sys.argv and not os.environ.get("PBS_DATA_ROOT"):
+    import tempfile
+    _SMOKE_TMP_DIR = tempfile.TemporaryDirectory(prefix="raja_smoke_", ignore_cleanup_errors=True)
+    os.environ["PBS_DATA_ROOT"] = _SMOKE_TMP_DIR.name
+
 from PySide6.QtGui import QFont, QIcon
 from PySide6.QtWidgets import QApplication
 from app.core.config import settings
@@ -31,7 +38,6 @@ def run_smoke_test() -> int:
     from app.services.project_service import project_service
     from app.services.job_service import JobEngine
     from app.services.generation.diffusion_generator import ProceduralBackgroundGenerator
-    from app.services.verification.preservation_verifier import PreservationVerifier
 
     print("[SMOKE TEST] Initializing synthetic verification test...")
     with tempfile.TemporaryDirectory() as tmp_dir:
@@ -66,42 +72,48 @@ def run_smoke_test() -> int:
             return 1
 
 def main() -> int:
-    # 1. Initialize directory structures
-    default_paths.ensure_directories()
+    try:
+        # CLI version fast-path without touching database
+        if "--version" in sys.argv:
+            print("RAJA — AI Product Studio v1.0.0")
+            return 0
 
-    # 2. Configure logging
-    setup_logging(default_paths.logs_dir)
+        # 1. Initialize directory structures
+        default_paths.ensure_directories()
 
-    # 3. Initialize SQLite persistence
-    db.init_db()
+        # 2. Configure logging
+        setup_logging(default_paths.logs_dir)
 
-    # CLI flags
-    if "--version" in sys.argv:
-        print("RAJA — AI Product Studio v1.0.0")
-        return 0
+        # 3. Initialize SQLite persistence
+        db.init_db()
 
-    if "--smoke-test" in sys.argv:
-        return run_smoke_test()
+        if "--smoke-test" in sys.argv:
+            return run_smoke_test()
 
-    # 4. Start Qt Application
-    app = QApplication(sys.argv)
-    app.setApplicationName("RAJA")
-    app.setApplicationDisplayName("RAJA — AI Product Studio")
-    app.setOrganizationName("RAJA")
+        # 4. Start Qt Application
+        app = QApplication(sys.argv)
+        app.setApplicationName("RAJA")
+        app.setApplicationDisplayName("RAJA — AI Product Studio")
+        app.setOrganizationName("RAJA")
 
-    # Clean default application font to prevent setPointSize warnings
-    app_font = QFont("Segoe UI", 10)
-    app.setFont(app_font)
+        # Clean default application font to prevent setPointSize warnings
+        app_font = QFont("Segoe UI", 10)
+        app.setFont(app_font)
 
-    # Set Application Icon
-    icon_path = root_dir / "app" / "resources" / "raja_icon.ico"
-    if icon_path.exists():
-        app.setWindowIcon(QIcon(str(icon_path)))
+        # Set Application Icon
+        icon_path = root_dir / "app" / "resources" / "raja_icon.ico"
+        if icon_path.exists():
+            app.setWindowIcon(QIcon(str(icon_path)))
 
-    window = MainWindow()
-    window.show()
+        window = MainWindow()
+        window.show()
 
-    return app.exec()
+        return app.exec()
+    finally:
+        if _SMOKE_TMP_DIR is not None:
+            import logging
+            logging.shutdown()
+            _SMOKE_TMP_DIR.cleanup()
 
 if __name__ == "__main__":
     sys.exit(main())
