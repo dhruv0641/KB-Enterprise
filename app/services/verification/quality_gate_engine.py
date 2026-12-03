@@ -12,6 +12,7 @@ from PIL import Image
 
 from app.core.config import settings
 from app.services.image.composition_analyzer import ProductComposition
+from app.services.verification.quality_evaluator import compute_artifact_cleanliness
 
 logger = logging.getLogger("studio.quality_gate")
 
@@ -115,18 +116,19 @@ class QualityGateEngine:
         arr = np.array(candidate_bg.convert("RGB"), dtype=np.float32)
         gray = np.mean(arr, axis=2)
 
-        # Watermark / Text detector in corners
+        # Record this weak signal for audit only. Edge density cannot distinguish
+        # text from real architectural lines, so it must not reject candidates.
         corner_h = max(2, int(h * 0.18))
         corner_w = max(2, int(w * 0.25))
         br_corner = gray[-corner_h:, -corner_w:]
         br_edges = np.abs(np.diff(br_corner, axis=1)) > 35.0
         edge_density = float(np.mean(br_edges)) if br_edges.size > 0 else 0.0
-        if edge_density > 0.25:
-            gate_a_reasons.append("Prohibited text or watermark heuristic detected in corner zone")
-
         gate_a_passed = (len(gate_a_reasons) == 0)
         gate_a_score = 100.0 if gate_a_passed else 20.0
-        gate_a = GateResult("GateA_TechnicalIntegrity", gate_a_passed, gate_a_score, gate_a_reasons)
+        gate_a = GateResult(
+            "GateA_TechnicalIntegrity", gate_a_passed, gate_a_score, gate_a_reasons,
+            details={"bottom_right_edge_density_text_heuristic": round(edge_density, 4)},
+        )
 
         # -------------------------------------------------------------
         # GATE B: Photographic Quality
@@ -171,11 +173,8 @@ class QualityGateEngine:
         if clipped_highlights > 0.25:
             gate_b_reasons.append(f"Excessive blown highlight clipping ({clipped_highlights * 100:.1f}%)")
 
-        # 4. Artifact Cleanliness Score
-        diff_h = np.abs(np.diff(arr, axis=1))
-        diff_v = np.abs(np.diff(arr, axis=0))
-        high_freq_noise = float(np.mean(diff_h > 45.0) + np.mean(diff_v > 45.0)) * 50.0
-        artifact_score = float(np.clip(100.0 - high_freq_noise * 12.0, 10.0, 99.0))
+        # 4. Artifact Cleanliness Score (isolated digital impulses, not crisp edges)
+        _noise_pct, artifact_score = compute_artifact_cleanliness(gray)
         if artifact_score < self.min_artifact_score:
             gate_b_reasons.append(f"Artifact score ({artifact_score:.1f}) below threshold ({self.min_artifact_score})")
 
@@ -200,16 +199,9 @@ class QualityGateEngine:
         # -------------------------------------------------------------
         gate_c_reasons = []
 
-        # Center product replica detection: center should be vacant ready for product placement
-        center_y1, center_y2 = int(h * 0.25), int(h * 0.75)
-        center_x1, center_x2 = int(w * 0.25), int(w * 0.75)
-        center_box = gray[center_y1:center_y2, center_x1:center_x2]
-        center_edge_dense = np.abs(np.diff(center_box, axis=1)) > 60.0
-        has_product_replica = float(np.mean(center_edge_dense)) > 0.30 if center_edge_dense.size > 0 else False
-        if has_product_replica:
-            gate_c_reasons.append("Unwanted object or product replica hallucinated in center placement zone")
-
-        # Composition & Negative space suitability
+        # Pixel-edge density cannot reliably distinguish objects from stone grain,
+        # fluting, or window frames. Keep this gate focused on geometric framing;
+        # semantic object detection requires a dedicated vision model.
         comp_suitability = 14.0
         prod_suitability = 9.5
         if composition:
@@ -217,10 +209,34 @@ class QualityGateEngine:
             if composition.horizon_y > h * 0.90 or composition.horizon_y < h * 0.10:
                 gate_c_reasons.append("Horizon line is outside usable commercial framing bounds")
                 comp_suitability = 6.0
+            else:
+                # Score backdrop openness behind the upper/mid product box and horizontal
+                # stage separation near bottom_contact_y so cleaner placements rank highest.
+                x1, y1, x2, y2 = composition.bbox
+                px1 = max(1, min(w - 2, x1))
+                px2 = max(px1 + 2, min(w - 1, x2))
+                py1 = max(1, min(h - 2, y1))
+                py_mid_end = max(py1 + 2, min(h - 1, py1 + int((y2 - y1) * 0.72)))
+                behind_zone = gray[py1:py_mid_end, px1:px2]
+                if behind_zone.size > 0:
+                    clutter = float(np.mean(np.abs(np.diff(behind_zone, axis=0)) > 28.0))
+                    comp_suitability = float(np.clip(15.0 - clutter * 28.0, 9.0, 15.0))
+
+                cy = max(12, min(h - 12, composition.surface_plane_y))
+                upper_band = float(np.mean(gray[max(0, cy - 48):cy - 4, px1:px2]))
+                lower_band = float(np.mean(gray[cy + 4:min(h, cy + 48), px1:px2]))
+                stage_contrast = abs(upper_band - lower_band)
+                if stage_contrast >= 4.0:
+                    prod_suitability = float(np.clip(8.5 + min(stage_contrast, 25.0) * 0.06, 8.5, 10.0))
+                else:
+                    prod_suitability = 8.2
 
         gate_c_passed = (len(gate_c_reasons) == 0)
         gate_c_score = comp_suitability + prod_suitability
-        gate_c = GateResult("GateC_ProductSuitability", gate_c_passed, gate_c_score, gate_c_reasons)
+        gate_c = GateResult(
+            "GateC_ProductSuitability", gate_c_passed, gate_c_score, gate_c_reasons,
+            details={"semantic_object_detection": "not_available"},
+        )
 
         # -------------------------------------------------------------
         # GATE D: Uniqueness
