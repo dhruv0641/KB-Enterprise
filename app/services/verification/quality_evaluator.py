@@ -139,12 +139,8 @@ class BackgroundQualityEvaluator:
         if clipped_highlights > 0.25:
             rejection_reasons.append(f"Excessive blown-out highlight clipping ({clipped_highlights * 100:.1f}%)")
 
-        # 5. Artifact & Noise Analysis
-        diff_h = np.abs(np.diff(arr, axis=1))
-        diff_v = np.abs(np.diff(arr, axis=0))
-        high_freq_noise = float(np.mean(diff_h > 45.0) + np.mean(diff_v > 45.0)) * 50.0
-
-        artifact_score = float(np.clip(100.0 - high_freq_noise * 12.0, 10.0, 99.0))
+        # 5. Artifact & Impulse Noise Analysis (ignores legitimate sharp structural edges)
+        high_freq_noise, artifact_score = compute_artifact_cleanliness(gray)
         if artifact_score < self.min_artifact_score:
             rejection_reasons.append(
                 f"High compression/noise artifacts detected (artifact score: {artifact_score:.1f} < {self.min_artifact_score})"
@@ -234,5 +230,18 @@ class BackgroundQualityEvaluator:
                 "high_freq_noise": round(high_freq_noise, 3),
             },
         )
+
+def compute_artifact_cleanliness(gray: np.ndarray) -> Tuple[float, float]:
+    """Measure isolated impulse/checkerboard noise relative to 4-neighbor luminance mean."""
+    if gray.shape[0] < 3 or gray.shape[1] < 3:
+        return 0.0, 99.0
+    neighbor_avg = 0.25 * (
+        gray[:-2, 1:-1] + gray[2:, 1:-1] + gray[1:-1, :-2] + gray[1:-1, 2:]
+    )
+    impulse = np.abs(gray[1:-1, 1:-1] - neighbor_avg)
+    high_freq_noise = float(np.mean(impulse > 32.0)) * 100.0
+    artifact_score = float(np.clip(100.0 - high_freq_noise * 4.0, 10.0, 99.0))
+    return high_freq_noise, artifact_score
+
 
 quality_evaluator = BackgroundQualityEvaluator()
