@@ -7,9 +7,13 @@ echo       RAJA - AI Product Studio Desktop Setup
 echo ========================================================
 echo.
 
-:: Detect EXE location
+:: Detect EXE or permitted local launcher location
 set "EXE_PATH="
-if exist "%~dp0dist\ProductBackgroundStudio\ProductBackgroundStudio.exe" (
+set "ROAMING_PYTHONW=%APPDATA%\uv\python\cpython-3.11.16-windows-x86_64-none\pythonw.exe"
+if exist "%~dp0app\main.py" if exist "%ROAMING_PYTHONW%" if exist "%~dp0run_raja.bat" (
+    set "EXE_PATH=%~dp0run_raja.bat"
+    set "WORK_DIR=%~dp0"
+) else if exist "%~dp0dist\ProductBackgroundStudio\ProductBackgroundStudio.exe" (
     set "EXE_PATH=%~dp0dist\ProductBackgroundStudio\ProductBackgroundStudio.exe"
     set "WORK_DIR=%~dp0dist\ProductBackgroundStudio"
 ) else if exist "%~dp0ProductBackgroundStudio.exe" (
