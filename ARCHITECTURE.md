@@ -9,7 +9,7 @@ graph TD
     AppCore --> JobEngine[Batch Job Engine & State Machine]
     
     subgraph Pipeline [Controlled Background Replacement Pipeline]
-        InputImage[Original Product Photo] --> SegEngine[Segmentation Engine: rembg / U²-Net]
+        InputImage[Original Product Photo] --> SegEngine[Segmentation & Matting: rembg / BiRefNet]
         SegEngine --> MaskEditor[Mask Review / Correction]
         MaskEditor --> CleanMask[Lossless Alpha Mask]
         
@@ -17,7 +17,7 @@ graph TD
         Prompts --> DiffGen[Local Diffusion Model]
         DiffGen --> RawBG[Candidate Empty Background]
         
-        RawBG --> UniqMgr[Uniqueness Manager: pHash & SHA-256]
+        RawBG --> UniqMgr[Global Uniqueness Manager: SHA-256, pHash & dHash]
         UniqMgr -- Duplicate Detected --> Prompts
         UniqMgr -- Unique Background Accepted --> Compositor[Product-Preserving Compositor]
         
@@ -39,10 +39,10 @@ graph TD
 - `project_service.py`: Project lifecycle, directory structure setup, input validation.
 - `job_service.py`: Batch execution, queue management, pause/resume/cancel, checkpoint recovery.
 - `image_service.py`: Image loading with EXIF orientation correction, SHA-256 calculation, lossless saving.
-- `segmentation/`: Mask extraction using `rembg` (U²-Net / IS-Net ONNX) with caching and manual correction.
+- `segmentation/`: Soft-alpha matting with `rembg` BiRefNet by default, optional IS-Net/U²-Net, edge decontamination, cached inference, and manual correction.
 - `generation/`: Background-only diffusion generation using `diffusers` with float16 and CPU offload.
 - `gemini/`: Product visual analysis and creative scene planning via Google Gemini API (optional).
-- `uniqueness/`: Exact SHA-256, perceptual hash (pHash), difference hash (dHash), background similarity rejection.
+- `uniqueness/`: Exact SHA-256, pHash, and dHash checks against a persistent fingerprint index across all projects; legacy dHashes are rebuilt from retained empty backgrounds.
 - `compositing/`: Strict foreground RGB preservation, alpha compositing, contact shadows.
 - `verification/`: Automated verification checking that foreground pixels at `mask == 255` remain 100% identical.
 

@@ -5,7 +5,8 @@
 - **Generation Speed:** Background generation time varies based on inference steps. Typical generation: 3-8 seconds per background with LCM/SD-Turbo or 15-25 seconds with SD 1.5 (20 steps). A batch of 500 images will take several hours and is designed to run unattended with pause/resume capabilities.
 
 ## 2. Segmentation Boundary Characteristics
-- **Edge Transition (Alpha Blending):** For semi-transparent pixels (0 < alpha < 255) along the product perimeter, compositing calculates `output_RGB = foreground_RGB * alpha + background_RGB * (1 - alpha)` to prevent harsh jagged edges. Strict 100% RGB equality is mathematically defined and asserted on all fully opaque pixels (`alpha == 255`).
+- **Pixel-level guarantee:** Fully opaque product pixels (`alpha == 255`) are copied byte-for-byte from the source and verified. Semi-transparent edge pixels are decontaminated and blended with the new background, so their RGB values intentionally differ from the source to remove the old background fringe.
+- **Segmentation accuracy:** BiRefNet produces a soft alpha mask, but no automatic model can identify every boundary perfectly in every photograph. Inspect the cutout and refine the mask for transparent glass, fine hair/fur, reflective chrome, motion blur, or products touching similarly colored backgrounds.
 - **Complex Materials:** Products with transparent glass, fine hair/fur, or highly reflective chrome may require manual refinement in the Mask Editor for optimal silhouette isolation.
 
 ## 3. Gemini Free-Tier Limits

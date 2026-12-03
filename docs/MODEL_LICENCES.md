@@ -6,12 +6,10 @@ This document records the official licences, sources, and commercial suitability
 
 ## 1. Primary Generation & Rendering Engines
 
-### A. RAJA Photorealistic Studio Physical Engine (PBR)
-- **Engine Type:** Native physically based shader & surface simulation engine.
-- **Licence:** Permissive Open Source (MIT)
-- **Usage:** Primary local photorealistic renderer. Generates physically accurate materials (Carrara marble, Roman travertine, white oak, charcoal slate, Venetian terrazzo, fine concrete, frosted glass) with ambient occlusion contact shadows, directional softbox falloff, and depth-of-field blur.
-- **Commercial Use:** Unrestricted commercial e-commerce product staging.
-- **Hardware Profile:** 0 MB VRAM, 0% crash rate, 0 artifacts, 100% deterministic reproducibility.
+### A. Procedural Studio Renderer (legacy fallback)
+- **Engine Type:** Native procedural material and lighting renderer.
+- **Usage:** Retained as an explicitly injectable fallback. The quality-first job path uses the configured local Diffusers model by default.
+- **Output:** Deterministic procedural surfaces; these are not photographs and should not be presented as photorealistic model output.
 
 ### B. Stable Diffusion v1.5 Photorealistic Engine
 - **Model:** `runwayml/stable-diffusion-v1-5`
@@ -36,11 +34,12 @@ This document records the official licences, sources, and commercial suitability
 ---
 
 ## 3. Foreground Segmentation Engine
-- **Model:** U²-Net (`u2net.onnx`)
+- **Default model:** BiRefNet general (`birefnet-general`), provided through `rembg`.
+- **Alternatives:** IS-Net general (`isnet-general-use`) and U²-Net (`u2net`).
 - **Distribution:** via `rembg`
-- **Licence:** Apache License 2.0
+- **Library licence:** rembg is MIT licensed. Model weights have separate terms; verify the selected checkpoint's terms before commercial redistribution or embedding weights in a product.
 - **Source:** https://github.com/danielgatis/rembg
-- **Usage:** Local foreground alpha mask extraction. Fully offline.
+- **Usage:** Local soft-alpha foreground matting with edge-color decontamination. The selected model weights download on first use and are cached locally.
 
 ---
 
