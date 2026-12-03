@@ -62,6 +62,8 @@ CREATE TABLE IF NOT EXISTS outputs (
     background_path TEXT,
     background_sha256 TEXT,
     perceptual_hash TEXT,
+    difference_hash TEXT,
+    scene_fingerprint TEXT,
     prompt_hash TEXT,
     seed INTEGER,
     verification_status TEXT NOT NULL DEFAULT 'pending',
@@ -142,6 +144,20 @@ class Database:
             if not row:
                 now_utc = datetime.now(timezone.utc).isoformat()
                 conn.execute("INSERT INTO schema_migrations (version, applied_at_utc) VALUES (1, ?)", (now_utc,))
+            migration = conn.execute("SELECT version FROM schema_migrations WHERE version = 2").fetchone()
+            if not migration:
+                output_columns = {col[1] for col in conn.execute("PRAGMA table_info(outputs)").fetchall()}
+                if "difference_hash" not in output_columns:
+                    conn.execute("ALTER TABLE outputs ADD COLUMN difference_hash TEXT")
+                now_utc = datetime.now(timezone.utc).isoformat()
+                conn.execute("INSERT INTO schema_migrations (version, applied_at_utc) VALUES (2, ?)", (now_utc,))
+            migration = conn.execute("SELECT version FROM schema_migrations WHERE version = 3").fetchone()
+            if not migration:
+                output_columns = {col[1] for col in conn.execute("PRAGMA table_info(outputs)").fetchall()}
+                if "scene_fingerprint" not in output_columns:
+                    conn.execute("ALTER TABLE outputs ADD COLUMN scene_fingerprint TEXT")
+                now_utc = datetime.now(timezone.utc).isoformat()
+                conn.execute("INSERT INTO schema_migrations (version, applied_at_utc) VALUES (3, ?)", (now_utc,))
         logger.info("Database initialized at %s", self.db_path)
 
     # Project operations
@@ -252,18 +268,20 @@ class Database:
 
     # Output operations
     def create_output(self, output_data: Dict[str, Any]) -> None:
+        output_data.setdefault("difference_hash", "")
+        output_data.setdefault("scene_fingerprint", "")
         with self.connection() as conn:
             conn.execute(
                 """
                 INSERT INTO outputs (
                     id, project_id, sequence_number, created_at_utc, output_path,
                     output_sha256, background_path, background_sha256, perceptual_hash,
-                    prompt_hash, seed, verification_status, duplicate_status,
+                    difference_hash, scene_fingerprint, prompt_hash, seed, verification_status, duplicate_status,
                     processing_seconds, status, error_message
                 ) VALUES (
                     :id, :project_id, :sequence_number, :created_at_utc, :output_path,
                     :output_sha256, :background_path, :background_sha256, :perceptual_hash,
-                    :prompt_hash, :seed, :verification_status, :duplicate_status,
+                    :difference_hash, :scene_fingerprint, :prompt_hash, :seed, :verification_status, :duplicate_status,
                     :processing_seconds, :status, :error_message
                 )
                 """,
@@ -286,6 +304,84 @@ class Database:
                 (project_id,)
             ).fetchall()
             return [dict(r) for r in rows]
+
+    def get_all_output_hashes(self) -> List[Dict[str, Any]]:
+        """Return global duplicate fingerprints, backfilling dHash for older outputs."""
+        with self.connection() as conn:
+            rows = conn.execute(
+                "SELECT id, project_id, sequence_number, created_at_utc, output_path, background_path, "
+                "background_sha256, perceptual_hash, difference_hash, scene_fingerprint, prompt_hash "
+                "FROM outputs WHERE status = 'completed' ORDER BY created_at_utc ASC, sequence_number ASC"
+            ).fetchall()
+            records = [dict(r) for r in rows]
+
+        # Earlier app versions persisted pHash but not dHash. Rebuild dHash only
+        # from retained empty backgrounds; hashing a composite would mix product
+        # pixels into the fingerprint and cause false duplicate matches.
+        from app.services.uniqueness.uniqueness_manager import (
+            compute_color_hist_signature,
+            compute_dhash_numpy,
+        )
+        from PIL import Image
+
+        recent_cutoff = max(0, len(records) - 40)
+        for idx, record in enumerate(records):
+            image_path = Path(record.get("background_path") or "")
+            if not record.get("difference_hash") and image_path.is_file():
+                try:
+                    with Image.open(image_path) as image:
+                        rgb_img = image.convert("RGB")
+                        difference_hash = compute_dhash_numpy(rgb_img)
+                        if idx >= recent_cutoff:
+                            record["color_signature"] = compute_color_hist_signature(rgb_img)
+                    record["difference_hash"] = difference_hash
+                    with self.connection() as conn:
+                        conn.execute(
+                            "UPDATE outputs SET difference_hash = ? WHERE id = ?",
+                            (difference_hash, record["id"]),
+                        )
+                except Exception:
+                    logger.warning("Could not rebuild duplicate fingerprint for output %s", record.get("id"), exc_info=True)
+            elif idx >= recent_cutoff and image_path.is_file():
+                try:
+                    with Image.open(image_path) as image:
+                        record["color_signature"] = compute_color_hist_signature(image.convert("RGB"))
+                except Exception:
+                    pass
+
+            if idx >= recent_cutoff or not record.get("scene_fingerprint") or not record.get("prompt_hash"):
+                sidecar_path = Path(record["output_path"]).with_suffix(".json")
+                if sidecar_path.is_file():
+                    try:
+                        with open(sidecar_path, "r", encoding="utf-8") as sidecar_file:
+                            sidecar = json.load(sidecar_file)
+                        scene_plan = sidecar.get("scene_plan", {})
+                        scene_fingerprint = scene_plan.get("fingerprint", "")
+                        prompt_hash = scene_plan.get("prompt_hash", "")
+                        if idx >= recent_cutoff:
+                            record["scene_category"] = scene_plan.get("category", "")
+                            record["scene_environment"] = scene_plan.get("environment", "")
+                            record["scene_surface"] = scene_plan.get("surface", "")
+                            record["scene_backdrop"] = scene_plan.get("backdrop", "")
+                            record["scene_lighting"] = scene_plan.get("lighting", "")
+                            record["scene_palette"] = scene_plan.get("palette", [])
+                        if scene_fingerprint and not record.get("scene_fingerprint"):
+                            record["scene_fingerprint"] = scene_fingerprint
+                            with self.connection() as conn:
+                                conn.execute(
+                                    "UPDATE outputs SET scene_fingerprint = ? WHERE id = ?",
+                                    (scene_fingerprint, record["id"]),
+                                )
+                        if prompt_hash and not record.get("prompt_hash"):
+                            record["prompt_hash"] = prompt_hash
+                            with self.connection() as conn:
+                                conn.execute(
+                                    "UPDATE outputs SET prompt_hash = ? WHERE id = ?",
+                                    (prompt_hash, record["id"]),
+                                )
+                    except Exception:
+                        logger.warning("Could not rebuild scene fingerprint for output %s", record.get("id"), exc_info=True)
+        return records
 
     # Event logging operations
     def log_event(
